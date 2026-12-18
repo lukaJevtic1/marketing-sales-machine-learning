@@ -171,19 +171,6 @@ Rezultati evaluacije na izdvojenom test skupu:
 5. **Najvažniji prediktori:** analiza važnosti promenljivih ukazuje da najveći značaj imaju `customer_segment`, `product_category`, `log_budget` i `total_ad_spend`.
 6. **Interpretacija greške:** RMSE od 0.1293 na logaritamskoj skali odgovara približnoj relativnoj grešci predikcije prihoda od oko 13.8% u originalnim jedinicama.
 
-### Podešavanje Gradient Boosting modela
-
-Za konačni GBM model korišćeni su sledeći parametri:
-
-| Parametar | Vrednost |
-| :--- | :--- |
-| `interaction.depth` | 5 |
-| `n.trees` | 150 |
-| `shrinkage` | 0.1 |
-| `n.minobsinnode` | 10 |
-
-Optimalna konfiguracija izabrana je na osnovu rezultata 5-fold unakrsne validacije.
-
 ## Zaključak
 
 Analiza je pokazala da su prihod od prodaje najviše povezani sa segmentom kupaca, kategorijom proizvoda, obimom marketinških ulaganja i sezonalnošću.
