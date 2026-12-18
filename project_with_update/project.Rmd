@@ -1,0 +1,3098 @@
+---
+output: html_notebook
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(mice)
+library(tidyverse)
+library(knitr)
+library(car)
+library(randomForest)
+library(glmnet)
+library(caret)
+library(rpart)
+library(rpart.plot)
+library(vip)
+library(gbm)
+library(scales)
+```
+
+# Analiza skupa podataka Marketing & Sales
+ 
+### Autori: Danilo Novaković 101/2018, Luka Jevtić 64/2017
+
+# 1 Uvod
+
+Analiza i predviđanje prihoda od prodaje danas predstavljaju ključni deo uspešnog poslovanja, jer omogućavaju kompanijama da pametnije raspodele marketinške budžete i donose bolje finansijske odluke. Umesto oslanjanja na subjektivne procene i staru praksu, savremeni pristupi koriste podatke i napredne algoritme kako bi se tačno predvideli budući rezultati na osnovu ulaganja, ponašanja kupaca i kanala prodaje.
+
+Za potrebe ovog projekta korišćen je R programski jezik, koji se pokazao kao izvanredan alat za statističku obradu, kreiranje modela mašinskog učenja i vizuelnu analizu podataka, što nam omogućava da na jasan i efikasan način izvedemo ključne poslovne zaključke.
+
+# 2 Opis podataka
+
+U ovom projektu analizira se skup podataka Marketing & Sales koji obuhvata 60.000 instanci prikupljenih iz poslovanja u MENA regionu (Alexandria,Amman,Cairo,Casablanca,Dubai,Kuwait,Riyadh). Skup sadrži sveobuhvatne informacije o marketinškim budžetima, troškovima online i offline oglašavanja, kanalima prodaje, segmentima kupaca.
+
+Skup podataka preuzet je sa platforme Kaggle:
+
+Izvor: [Marketing i Sales Dataset](https://www.kaggle.com/datasets/abdelfattahibrahim/marketing-sales-dataset)
+
+Cilj rada nam je detaljna analiza faktora koji utiču na ostvareni prihod od prodaje (sales_revenue_usd) i razvoj regresionih modela mašinskog učenja za preciznu predikciju prihoda na osnovu marketinških investicija i parametara ponašanja kupaca.
+
+## 2.1 Učitavanje i dimenzije skupa podataka
+
+Na početku ćemo učitati set podataka
+
+```{r}
+dataset=read.csv("marketing_sales_dataset.csv",header = T)
+
+```
+
+```{r}
+print(paste("Broj kolona je:", ncol(dataset)))
+print(paste("Broj redova je:", nrow(dataset)))
+
+```
+
+## 2.2 Pregled nekoliko redova,naziva feature-a, i njihova struktura
+
+Nakon što smo učitali podatke možemo da proverimo kojih je dimenzija set podataka, vidimo da imamo 60 000 redova i 23 kolone.
+
+U nastavku smo pomoću funkcije head koja izlistava prvih nekoliko vrsta našeg seta podataka a funkcija names prikazuje nazive feature-a.
+
+```{r}
+head(dataset)
+```
+
+```{r}
+names(dataset)
+```
+Funkcijom str možemo da proverimo kog su tipa naši feature-i i vidimo da ih imamo 23 od čega su 7 numerički (integer - int),10 decimalnih (numeric - num) i 6 karakternih (chr)
+
+```{r}
+str(dataset)
+```
+
+Sada nakon što smo videli koji sve feature-i postoje u setu podataka možemo da napišemo kratak opis o njima i da lepo to predstavimo tabelarno,za to nam treba da učitamo paket knitr i iskoristimo funkciju kable.
+
+## 2.3 Pregled i opis svih feature-a
+
+```{r}
+opis_kolona=data.frame(
+  Kolona= c(
+    "id", "date", "region", "sales_channel", "product_category", 
+    "customer_segment", "season", "marketing_budget_usd", "ad_spend_online_usd", 
+    "ad_spend_offline_usd", "num_promotions", "discount_percentage", 
+    "num_sales_representatives", "customer_age", "customer_satisfaction_score", 
+    "competitor_price_index", "website_traffic", "conversion_rate", 
+    "email_open_rate", "social_media_followers", "days_since_last_purchase", 
+    "num_previous_purchases", "sales_revenue_usd"
+  ),
+  Opis = c(
+    "Jedinstveni identifikacioni broj transakcije.",
+    "Datum izvršene transakcije.",
+    "Geografski region u okviru MENA tržišta (Alexandria, Amman, Cairo, Casablanca, Dubai, Kuwait, Riyadh).",
+    "Kanal preko kojeg je obavljena prodaja (npr. Online, Retail Store).",
+    "Kategorija proizvoda (Cosmetics, Electronics, Food & Beverage, itd.).",
+    "Tip ili segment kupca (Regular, New, Corporate, VIP).",
+    "Sezonski period / kvartal u godini (Q1, Q2, Q3, Q4).",
+    "Ukupan opredeljeni marketinški budžet u dolarima.",
+    "Finansijska sredstva uložena u online oglašavanje.",
+    "Finansijska sredstva uložena u offline marketinške kampanje.",
+    "Broj aktivnih promotivnih ponuda ili akcija tokom transakcije.",
+    "Procenat odobrenog popusta .",
+    "Broj angažovanih prodajnih predstavnika.",
+    "Starost kupca u godinama.",
+    "Ocena zadovoljstva kupca na skali od 1 do 5.",
+    "Indeks cene konkurencije u odnosu na naš proizvod.",
+    "Saobraćaj / posete veb-sajtu.",
+    "Stopa konverzije posetilaca u kupce.",
+    "Procenat otvaranja promotivnih mejlova .",
+    "Broj pratilaca brenda na društvenim mrežama.",
+    "Broj proteklih dana od poslednje kupovine istog kupca.",
+    "Ukupan broj prethodnih kupovina koje je kupac ostvario.",
+    "Ostvareni prihod od prodaje u dolarima (ciljna promenljiva)."
+  )
+)
+
+knitr::kable(opis_kolona, col.names = c("Naziv kolone", "Opis promenljive"))
+```
+
+
+## 2.4 Deskriptivna statistika i analiza ciljne promenljive
+
+Nakon što smo definisali šta nam predstavlja svaki feature u skupu podataka, možemo da koristimo funkciju summary() kako bismo dobili osnovne statističke pokazatelje za sve naše promenljive,ali posebnu pažnju moramo da posvetimo našoj ciljnoj promenljivoj (sales_revenue_usd) koja predstavlja ostvareni prihod od prodaje u američkim dolarima.Njena distribucija je ključna za kasnije modelovanje.
+
+```{r}
+summary(dataset)
+```
+
+Što se tiče naše ciljne promenljive (sales_revenue_usd), iz priloženih statistika se lepo vidi da je prosečna vrednost od oko 5.911 dolara viša od medijane koja iznosi 4.340 dolara. To nam odmah govori da imamo nekoliko transakcija sa prilično velikim prihodima koje vuku prosek nagore. Većina prodaja se vrti oko nižih i srednjih iznosa (pa nam se tako 75% podataka nalazi ispod 7.091 dolara), dok samo manji broj transakcija ide u neke ekstremnije visine, sve do maksimalnih 190.377 dolara.
+
+
+Možemo i vizuelno da da predstavimo kakva je raspodela ciljne promenljive: 
+
+```{r}
+# Histogram ciljne promenljive (sales_revenue_usd)
+mean_rev = mean(dataset$sales_revenue_usd, na.rm = TRUE)
+median_rev = median(dataset$sales_revenue_usd, na.rm = TRUE)
+
+ggplot(dataset, aes(x = sales_revenue_usd)) +
+  geom_histogram(bins = 50, fill = "#3498DB", color = "#2C3E50", alpha = 0.75) +
+  geom_vline(xintercept = mean_rev, color = "#E67E22", linetype = "dashed", linewidth = 1.1) +
+  geom_vline(xintercept = median_rev, color = "#8E44AD", linetype = "solid", linewidth = 1.1) +
+  # Strelica i tekst za Prosek (Mean)
+  annotate("segment", x = mean_rev + 18000, xend = mean_rev + 1500, y = 26000, yend = 26000,
+           color = "#E67E22", linewidth = 0.6, arrow = arrow(length = unit(0.2, "cm"))) +
+  annotate("text", x = mean_rev + 20000, y = 26000,
+           label = paste("Prosek (Mean):", round(mean_rev, 0), "USD"),
+           color = "#E67E22", hjust = 0, fontface = "bold", size = 3.8) +
+  # Strelica i tekst za Medijanu (Median)
+  annotate("segment", x = median_rev + 18000, xend = median_rev + 1500, y = 22000, yend = 22000,
+           color = "#8E44AD", linewidth = 0.6, arrow = arrow(length = unit(0.2, "cm"))) +
+  annotate("text", x = median_rev + 20000, y = 22000,
+           label = paste("Medijana (Median):", round(median_rev, 0), "USD"),
+           color = "#8E44AD", hjust = 0, fontface = "bold", size = 3.8) +
+  scale_x_continuous(breaks = seq(0, 200000, by = 50000), limits = c(-5000, 205000)) +
+  theme_minimal() +
+  labs(title = "Histogram: Distribucija prihoda od prodaje (sales_revenue_usd)",
+       x = "Prihod od prodaje (USD)",
+       y = "Frekvencija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+Na histogramu se jasno vidi da prihod od prodaje ima izraženu desnu asimetriju. Najveći broj transakcija je zbijen na nižim vrednostima, što pokazuje i ljubičasta linija medijane na 4.340 dolara. Sa druge strane, mali broj izuzetno velikih transakcija produžava rep distribucije udesno i podiže prosek (narandžasta isprekidana linija) na 5.911 dolara.
+
+## 2.5 Provera nedostajućih vrednosti
+
+Radi identifikovanja nedostajućih vrednosti možemo primeniti funkciju colSums i vidimo da email_open_rate ima 1790,discount_percentage ima 1808 ,customer_satisfaction_score ima 1844 i days_since_last_purchase ima 1836 nedostajućih vrednosti.
+
+```{r}
+colSums(is.na(dataset))
+```
+
+## 2.6 Provera duplikata i unikatnih vrednosti
+
+U ovom koraku ćemo proveriti da li u našem setu podataka postoje duplikati, odnosno da li se neki redovi u potpunosti ponavljaju.
+I vidimo na osnovu rezultata da ih nema i da je svaka od 60.000 instanci jedinstvena.
+
+```{r}
+total_duplicate_rows = sum(duplicated(dataset))
+print(paste("Ukupan broj dupliranih redova u dataset-u:", total_duplicate_rows))
+```
+
+Sada ćemo proveriti koje sve unikatne vrednosti imamo u našim kategorijskim kolonama, da vidimo da li tu ima nekih čudnih unosa ili slovnih grešaka. Za to možemo da pregledamo unikatne vrednosti za ključne tekstualne promenljive:
+
+```{r}
+sapply(dataset[sapply(dataset, is.character)], function(x) length(unique(x)))
+```
+Vidimo da date ima 1461, region ima 7, sales_channel ima 5, product_category ima 5, customer_segment ima 4
+jedinstvene vrednosti.
+
+
+U nastavku ćemo pomoću zajedničkog bar plot dijagrama vizuelno proveriti kako su opservacije raspoređene po kategorijama:
+
+```{r fig.width=10, fig.height=6}
+cat_long = dataset %>%
+  select(region, sales_channel, product_category, customer_segment, season) %>%
+  pivot_longer(cols = everything(), names_to = "Promenljiva", values_to = "Kategorija")
+
+ggplot(cat_long, aes(x = Kategorija, fill = Promenljiva)) +
+  geom_bar(alpha = 0.85, color = "#2C3E50", show.legend = FALSE) +
+  facet_wrap(~ Promenljiva, scales = "free_x", ncol = 3) +
+  theme_minimal() +
+  labs(title = "Raspodela opservacija po kategorijskim promenljivama",
+       x = "Kategorija",
+       y = "Broj transakcija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        strip.text = element_text(face = "bold", size = 10),
+        axis.text.x = element_text(angle = 40, hjust = 1, size = 8.5))
+```
+Kao što vidimo sa grafika, opservacije su prilično ravnomerno raspoređene po različitim regionima, kanalima prodaje, kategorijama proizvoda i segmentima kupaca, dok su sezone potpuno ujednačene (Q1–Q4). Iako pojedine kategorije imaju nešto veću zastupljenost (npr. *Regular* segment i *Online* kanal), razlike su umerene i potvrđuju da nemamo ekstremne disbalanse u uzorku.
+
+
+## 2.7 Provera validnosti opsega i logičkih pravila
+
+U ovom koraku vizuelno proveravamo opsege i logičku ispravnost ključnih numeričkih promenljivih pomoću boxplot dijagrama. Crvene isprekidane linije označavaju dozvoljene granice za svaku promenljivu:
+
+Provera da li popust izlazi van očekivanog opsega [0%, 100%]
+
+```{r}
+ggplot(dataset, aes(x = "", y = discount_percentage)) +
+  geom_boxplot(fill = "#89CFF0", color = "#2C3E50", outlier.color = "#E74C3C", outlier.size = 1.5, outlier.shape = 16) +
+  geom_hline(yintercept = c(0, 100), color = "#E74C3C", linetype = "dashed", linewidth = 0.8) +
+  theme_minimal() +
+  labs(title = "Boxplot: Procenat popusta [0%, 100%]",
+       x = "Procenat popusta",
+       y = "Procenat (%)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+
+Provera da li ocene zadovoljstva izlaze van opsega [1, 5]
+
+```{r}
+ggplot(dataset, aes(x = "", y = customer_satisfaction_score)) +
+  geom_boxplot(fill = "#77DD77", color = "#2C3E50", outlier.color = "#E74C3C", outlier.size = 1.5, outlier.shape = 16) +
+  geom_hline(yintercept = c(1, 5), color = "#E74C3C", linetype = "dashed", linewidth = 0.8) +
+  theme_minimal() +
+  labs(title = "Boxplot: Ocena zadovoljstva kupca [1, 5]",
+       x = "Ocena zadovoljstva kupca",
+       y = "Ocena (1-5)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+
+Provera da li broj dana od poslednje kupovine prelazi 365
+
+```{r}
+ggplot(dataset, aes(x = "", y = days_since_last_purchase)) +
+  geom_boxplot(fill = "#FFB347", color = "#2C3E50", outlier.color = "#E74C3C", outlier.size = 1.5, outlier.shape = 16) +
+  geom_hline(yintercept = c(0, 365), color = "#E74C3C", linetype = "dashed", linewidth = 0.8) +
+  theme_minimal() +
+  labs(title = "Boxplot: Dani od poslednje kupovine [0, 365]",
+       x = "Dani od poslednje kupovine",
+       y = "Broj dana") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+Na osnovu prikazanih boxplot dijagrama vidi se da su svi podaci u dozvoljenim i logičnim granicama. Procenat popusta se kreće do maksimalnih 40%, ocene zadovoljstva su između 2 i 5, a broj dana od poslednje kupovine ne prelazi 365 dana. Nijedna vrednost ne izlazi van označenih granica, što potvrđuje da nema grešaka u unosu niti nelogičnih podataka.
+
+
+## 2.8 Analiza outlier-a
+
+U ovom koraku ćemo identifikovati potencijalne outlier-e za ključne numeričke promenljive u setu podataka (prihode, marketing budžet, web saobraćaj i društvene mreže) pomoću importovanja tidyverse paketa i njegovog korišćenja za iscrtavanja grafika:
+
+```{r}
+ggplot(dataset, aes(x = "", y = sales_revenue_usd)) +
+  geom_boxplot(fill = "#89CFF0", color = "#2C3E50", outlier.color = "#E74C3C", outlier.size = 1.5, outlier.shape = 16) +
+  theme_minimal() +
+  labs(title = "Boxplot - Sales Revenue", x = "Sales Revenue", y = "USD") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+
+Kod prihoda od prodaje (sales_revenue_usd), Boxplot dijagram prikazuje znatnu koncentraciju tačaka iznad gornje granice  dijagrama. Ove vrednosti predstavljaju legitimne visoke transakcije ostvarene na uspešnijim tržištima i ne predstavljaju greške u unosu, te se zadržavaju u analizi.
+
+```{r}
+ggplot(dataset, aes(x = "", y = marketing_budget_usd)) +
+  geom_boxplot(fill = "#77DD77", color = "#2C3E50", outlier.color = "#E74C3C", outlier.size = 1.5, outlier.shape = 16) +
+  theme_minimal() +
+  labs(title = "Boxplot - Marketing Budget", x = "Marketing Budget", y = "USD") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+
+Slična situacija je i kod marketing budžeta (marketing_budget_usd), gde se uočava gust skup vrednosti iznad gornjeg kvartila. Reč je o realnim poslovnim odlukama za obimnije reklamne kampanje, pa se ove opservacije takođe zadržavaju u skupu.
+
+```{r}
+ggplot(dataset, aes(x = "", y = website_traffic)) +
+  geom_boxplot(fill = "#FFB347", color = "#2C3E50", outlier.color = "#E74C3C", outlier.size = 1.5, outlier.shape = 16) +
+  theme_minimal() +
+  labs(title = "Boxplot - Website Traffic", x = "Website Traffic", y = "Visits") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+
+Grafik web saobraćaja (website_traffic) prikazuje značajan broj ekstremnijih vrednosti usmerenih ka gornjoj granici. One odražavaju periode izuzetno visoke posete sajtu tokom uspešnih kampanja i predstavljaju stvarne podatke bez potrebe za uklanjanjem.   
+
+```{r}
+ggplot(dataset, aes(x = "", y = social_media_followers)) +
+  geom_boxplot(fill = "#CCCCFF", color = "#2C3E50", outlier.color = "#E74C3C", outlier.size = 1.5, outlier.shape = 16) +
+  theme_minimal() +
+  labs(title = "Boxplot - Social Media Followers", x = "Social Media Followers", y = "Count") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+
+Kod broja pratilaca na društvenim mrežama (social_media_followers) prisutne su vertikalno raspršene tačke ka samom vrhu skale, što je sasvim očekivano u praksi za brendove koji ostvaruju veći organski domet ili viralne objave.
+
+Zaključak: Za sve posmatrane promenljive je da prisutni outlieri ne predstavljaju  greške u merenju, već su prirodan odraz varijacija u realnom poslovnom okruženju, te se zadržavaju za dalju obradu.
+
+## 2.9 Analiza gustine distribucije
+
+Iako su raspon i asimetrija ključnih numeričkih promenljivih već prikazani putem boxplot dijagrama u prethodnom delu, u ovom koraku dodatno koristimo grafike gustine (density plot) kako bismo potvrdili da su krive glatke i kontinuirane i utvrdili da li podaci prate prirodne obrasce bez veštačkih skokova ili prekida:
+
+```{r}
+ggplot(dataset, aes(x = sales_revenue_usd)) +
+  geom_density(fill = "#3498DB", color = "#2C3E50", alpha = 0.7) +
+  theme_minimal() +
+  labs(title = "Density Plot: Sales Revenue", x = "Sales Revenue (USD)", y = "Density") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Distribucija prihoda od prodaje jasno pokazuje izraženu desnu asimetriju sa dugim desnim repom. Ogromna većina transakcija donosi niže i umerene iznose prihoda, dok se tek manji broj velikih prodaja pruža ka desnom kraju skale. Kriva je glatka i kontinuirana, što je sasvim očekivano za realne finansijske podatke i jasno nam ukazuje na potrebu za logaritamskom transformacijom u nastavku rada.
+
+```{r}
+ggplot(dataset, aes(x = marketing_budget_usd)) +
+  geom_density(fill = "#27AE60", color = "#2C3E50", alpha = 0.7) +
+  theme_minimal() +
+  labs(title = "Density Plot: Marketing Budget", x = "Marketing Budget (USD)", y = "Density") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Kod marketing budžeta vidimo veoma sličan šablon. Kriva ima jedan dominantan pik na manjim iznosima i postepeno opada kako budžeti rastu. Ovakav raspored odslikava uobičajenu praksu gde se većina kampanja finansira umerenim sredstvima, dok se znatno ređe odobravaju izuzetno visoki budžeti.
+
+```{r}
+ggplot(dataset, aes(x = website_traffic)) +
+  geom_density(fill = "#F39C12", color = "#2C3E50", alpha = 0.7) +
+  theme_minimal() +
+  labs(title = "Density Plot: Website Traffic", x = "Website Traffic (Visits)", y = "Density") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Kriva saobraćaja na sajtu je takođe pozitivno asimetrična, ali potpuno glatka. Većina dana beleži standardnu posećenost, dok manji broj uspešnih promocija ili kampanja generiše veliku posetu. Na grafiku nema neprirodnih skokova ili rupa, što potvrđuje stabilnost podataka.   
+
+```{r}
+
+ggplot(dataset, aes(x = social_media_followers)) +
+  geom_density(fill = "#9B59B6", color = "#2C3E50", alpha = 0.7) +
+  theme_minimal() +
+  labs(title = "Density Plot: Social Media Followers", x = "Social Media Followers (Count)", y = "Density") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Broj pratilaca na društvenim mrežama očekivano pokazuje najveću koncentraciju pri dnu skale. Većina brendova ili naloga ima umerenu publiku, dok manji broj uspeva da privuče stotine hiljada ili milione pratilaca.
+
+Sve posmatrane numeričke promenljive imaju prirodne, glatke krive sa izraženom desnom asimetrijom. Podaci deluju konzistentno i spremni su za naredne korake preprocesiranja i transformacije.
+
+## 2.10 Kreiranje Train/Test split-a
+
+Kako bismo sprečili curenje podataka (*data leakage*) u narednim fazama analize — pre svega prilikom imputacije nedostajućih vrednosti, inženjeringa i selekcije feature-a, kao i treniranja modela — skup podataka delimo na trening (80%) i test (20%) skup pre bilo kakve dalje obrade.
+
+### 2.10.1 Postavljanje seed-a i indeksiranje
+
+```{r}
+set.seed(123)
+train_idx = sample(1:nrow(dataset), size = 0.8 * nrow(dataset))
+
+train_dataset = dataset[train_idx, ]
+test_dataset= dataset[-train_idx, ]
+
+print(paste("Broj instanci u trening setu (80%):", nrow(train_dataset)))
+print(paste("Broj instanci u test setu (20%):", nrow(test_dataset)))
+
+```
+### 2.10.2 Provera distribucije ciljne promenljive u Train i Test setu
+
+Kako bismo proverili da nasumična podela nije narušila distribuciju ciljne promenljive (sales_revenue_usd), upoređujemo osnovne statističke pokazatelje i grafički prikazujemo gustine raspodele za oba skupa:
+
+
+```{r}
+print("--- Statistika sales_revenue_usd u Trening setu ---")
+print(summary(train_dataset$sales_revenue_usd))
+```
+
+```{r}
+print("--- Statistika sales_revenue_usd u Test setu ---")
+print(summary(test_dataset$sales_revenue_usd))
+```
+Statistički pokazatelji (srednje vrednosti, medijane i kvartili) su veoma slični u trening i test setu, što potvrđuje da je nasumična podela uspešno sačuvala strukturu ciljne promenljive.
+
+
+### 2.10.3 Vizuelno poređenje distribucija 
+
+```{r}
+split_distribution_df = bind_rows(
+  mutate(train_dataset, Split_Group = "Train Set (80%)"),
+  mutate(test_dataset, Split_Group = "Test Set (20%)")
+)
+
+
+ggplot(split_distribution_df, aes(x = sales_revenue_usd, fill = Split_Group)) +
+  geom_density(alpha = 0.6, color = "#2C3E50") +
+  scale_x_log10() +
+  theme_minimal() +
+  labs(title = "Poređenje gustine raspodele sales_revenue_usd između Train i Test seta",
+       x = "Sales Revenue (USD, log skala)",
+       y = "Gustina") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11),
+        legend.title = element_blank())
+```
+Statistički pokazatelji i potpuno preklapanje krivih gustine potvrđuju da je nasumična podela uspešno sačuvala strukturu ciljne promenljive u oba skupa.
+
+# 3 Analiza nedostajućih vrednosti
+
+## 3.1 Uvod u analizu nedostajućih vrednosti
+
+U ovoj fazi analiziraju se nedostajuće vrednosti isključivo na trening skupu podataka (`train_dataset`, 48.000 opservacija), dok je test skup (`test_dataset`, 12.000 opservacija) ostavljen potpuno izolovan kako bi se sprečilo curenje podataka (*data leakage*). Cilj je utvrditi u kojim kolonama postoje nedostajuće vrednosti, koliki je njihov procenat, da li se nedostajuće vrednosti pojavljuju u više kolona istovremeno i da li postoji obrazac njihovog pojavljivanja. Takođe se ispituje povezanost nedostajućih vrednosti sa drugim posmatranim promenljivama i ciljnom promenljivom `sales_revenue_usd`.
+
+
+## 3.2 Broj nedostajućih vrednosti po kolonama
+
+Prvi korak predstavlja određivanje broja nedostajućih vrednosti u svakoj koloni trening skupa. Na ovaj način možemo identifikovati promenljive koje zahtevaju dodatnu obradu i utvrditi obim problema sa nedostajućim podacima.
+
+```{r}
+missing_counts = colSums(is.na(train_dataset))
+missing_summary = data.frame(
+  Kolona = names(missing_counts),
+  Broj_missing = as.numeric(missing_counts)
+)
+missing_summary = missing_summary[missing_summary$Broj_missing > 0, ]
+missing_summary
+```
+
+
+
+## 3.3 Procenat nedostajućih vrednosti
+
+Pored apsolutnog broja nedostajućih vrednosti, izračunat je i njihov procenat u odnosu na ukupan broj redova u trening skupu.
+
+```{r}
+missing_summary$Procenat_missing = round(
+  (missing_summary$Broj_missing / nrow(train_dataset)) * 100,
+  2
+)
+missing_summary
+```
+
+U posmatranom trening skupu podataka nedostajuće vrednosti se pojavljuju u nekoliko numeričkih promenljivih, sa udelom od približno 3% po promenljivoj.
+
+
+
+## 3.4 Identifikovanje redova sa više nedostajućih vrednosti
+
+Sledeći korak je analiza raspodele nedostajućih vrednosti po redovima. Posebno je važno utvrditi da li se nedostajuće vrednosti uglavnom pojavljuju pojedinačno ili postoji veći broj redova u kojima nedostaje više atributa istovremeno.
+
+```{r}
+missing_per_row = rowSums(is.na(train_dataset))
+table(missing_per_row)
+
+rows_multiple_missing = train_dataset[missing_per_row >= 2, ]
+num_multiple = nrow(rows_multiple_missing)
+pct_multiple = round(mean(missing_per_row >= 2) * 100, 2)
+
+print(paste("Broj redova sa najmanje dve nedostajuće vrednosti:", num_multiple))
+print(paste("Procenat redova sa najmanje dve nedostajuće vrednosti:", pct_multiple, "%"))
+```
+
+Dobijeni rezultati pokazuju koliko se često više nedostajućih vrednosti pojavljuje u okviru istog reda. Ova analiza je značajna prilikom izbora strategije imputacije, jer veći broj istovremeno nedostajućih vrednosti može smanjiti količinu informacija dostupnih za pouzdanu imputaciju.
+
+# 3.5 Analiza obrazaca nedostajućih vrednosti
+
+Pored broja nedostajućih vrednosti, analiziran je i njihov obrazac pojavljivanja u trening skupu. Cilj je utvrditi koje promenljive najčešće imaju nedostajuće vrednosti zajedno.
+
+```{r, fig.width=12, fig.height=8, dpi=300}
+missing_variables = c(
+  "discount_percentage",
+  "customer_satisfaction_score",
+  "email_open_rate",
+  "days_since_last_purchase"
+)
+
+op = par(mar = c(6, 5, 10, 4), cex = 0.85)
+
+mice::md.pattern(
+  train_dataset[, missing_variables],
+  plot = TRUE,
+  rotate.names = TRUE
+)
+
+par(op)
+```
+
+Na osnovu prikazanog obrasca može se uočiti da se nedostajuće vrednosti u analiziranim promenljivama pojavljuju uglavnom pojedinačno. Ovaj rezultat će biti uzet u obzir prilikom izbora metode imputacije.
+
+# 3.6 Indikatori nedostajućih vrednosti
+
+Kako bi originalni trening skup podataka ostao nepromenjen, za dalju analizu nedostajućih vrednosti kreirana je posebna kopija pod nazivom missingness_data. U ovoj kopiji kreiraju se pomoćne binarne promenljive koje označavaju da li određena vrednost nedostaje. Vrednost 1 označava da podatak nedostaje, dok vrednost 0 označava da je podatak dostupan. Originalni train_dataset se ne menja, čime se omogućava njegovo kasnije korišćenje za imputaciju.
+
+```{r}
+missingness_data = train_dataset %>%
+  mutate(
+    missing_discount = as.integer(
+      is.na(discount_percentage)
+    ),
+    
+    missing_satisfaction = as.integer(
+      is.na(customer_satisfaction_score)
+    ),
+    
+    missing_email = as.integer(
+      is.na(email_open_rate)
+    ),
+    
+    missing_days = as.integer(
+      is.na(days_since_last_purchase)
+    )
+  )
+
+```
+
+# 3.7 Test nezavisnosti missingness-a
+
+U nastavku se ispituje da li je pojavljivanje nedostajućih vrednosti povezano sa kategorijskim promenljivama na trening skupu. Analizirane su promenljive region, sales_channel, product_category, customer_segment i season. Za ispitivanje povezanosti koristi se χ² test nezavisnosti.
+
+Nulta hipoteza testa je da su pojavljivanje nedostajuće vrednosti i posmatrana kategorijska promenljiva nezavisni. Kao nivo statističke značajnosti koristi se α = 0,05.
+
+```{r}
+categorical_variables = c(
+  "region",
+  "sales_channel",
+  "product_category",
+  "customer_segment",
+  "season"
+)
+
+missing_indicators = c(
+  "missing_discount",
+  "missing_satisfaction",
+  "missing_email",
+  "missing_days"
+)
+
+missing_names = c(
+  "discount_percentage",
+  "customer_satisfaction_score",
+  "email_open_rate",
+  "days_since_last_purchase"
+)
+
+chi_results = data.frame(
+  Missing_variable = character(),
+  Categorical_variable = character(),
+  Chi_squared = numeric(),
+  p_value = numeric(),
+  Zakljucak = character()
+)
+
+for (i in seq_along(missing_indicators)) {
+  
+  for (categorical_variable in categorical_variables) {
+    
+    tabela = table(
+      missingness_data[[missing_indicators[i]]],
+      missingness_data[[categorical_variable]]
+    )
+    
+    test = chisq.test(tabela)
+    
+    zakljucak = ifelse(
+      test$p.value < 0.05,
+      "Statistički značajna povezanost",
+      "Nema statistički značajne povezanosti"
+    )
+    
+    chi_results = rbind(
+      chi_results,
+      data.frame(
+        Missing_variable = missing_names[i],
+        Categorical_variable = categorical_variable,
+        Chi_squared = as.numeric(test$statistic),
+        p_value = test$p.value,
+        Zakljucak = zakljucak
+      )
+    )
+  }
+}
+
+chi_results
+```
+
+Pošto su sve p-vrednosti veće od nivoa značajnosti α = 0,05 (kreću se od 0,1449 do 0,9843), nema dovoljno statističkih dokaza za odbacivanje nulte hipoteze. Nije utvrđena statistički značajna povezanost između pojavljivanja nedostajućih vrednosti i posmatranih kategorijskih promenljivih.
+
+
+## 3.8 Provera logičkih veza i domenskih uslova za nedostajuće vrednosti
+
+Pored opštih testova nezavisnosti, ispitano je da li nedostajuće vrednosti u koloni `days_since_last_purchase` imaju logičku vezu sa kategorijom `customer_segment = "New"` ili sa vrednošću `num_previous_purchases = 0`. Takođe su provereni slični potencijalni obrasci i za ostale promenljive sa nedostajućim vrednostima (`discount_percentage`, `email_open_rate`, `customer_satisfaction_score`) na trening skupu (`train_dataset`).
+
+```{r}
+# 1. Provera veze između missing days_since_last_purchase, customer_segment == "New" i num_previous_purchases
+cat("--- Distribucija num_previous_purchases kada je customer_segment == 'New' ---\n")
+print(table(train_dataset$num_previous_purchases[train_dataset$customer_segment == "New"], useNA = "ifany"))
+```
+
+Vidimo da kupci u kategoriji `"New"` imaju od 0 pa čak do 17 prethodnih kupovina (samo 96 od 14.435 ima 0 prethodnih kupovina). To pokazuje da oznaka `"New"` u ovom skupu ne predstavlja nužno kupca bez prethodne istorije, već je reč o sintetičkim podacima.
+
+```{r}
+cat("\n--- Provera kombinacije customer_segment == 'New' i days_since_last_purchase == 0 ---\n")
+print(sum(train_dataset$customer_segment == "New" & train_dataset$days_since_last_purchase == 0, na.rm = TRUE))
+```
+
+Kombinacija `customer_segment = "New"` i `days_since_last_purchase = 0` javlja se u svega 40 redova, pa nije reč o dominantnom obrascu na osnovu kog bi vrednosti mogle deterministički da se popunjavaju nulom.
+
+```{r}
+cat("\n--- Provera kombinacije num_previous_purchases == 0 i days_since_last_purchase == 0 ---\n")
+print(sum(train_dataset$num_previous_purchases == 0 & train_dataset$days_since_last_purchase == 0, na.rm = TRUE))
+```
+
+Kombinacija `num_previous_purchases = 0` i `days_since_last_purchase = 0` zabeležena je samo u 1 redu, što dodatno potvrđuje da ne postoji strogo logičko pravilo između ovih kolona.
+
+```{r}
+cat("\n--- Procenat NA u days_since_last_purchase po num_previous_purchases (0 vs > 0) ---\n")
+print(
+  train_dataset %>%
+    mutate(zero_prev = ifelse(num_previous_purchases == 0, "0 prethodnih", "1+ prethodnih")) %>%
+    group_by(zero_prev) %>%
+    summarise(
+      ukupno = n(),
+      broj_NA = sum(is.na(days_since_last_purchase)),
+      procenat_NA = round(mean(is.na(days_since_last_purchase)) * 100, 2)
+    )
+)
+```
+
+Procenat nedostajućih vrednosti u `days_since_last_purchase` je veoma sličan u obe grupe (2,47% kod kupaca sa 0 prethodnih kupovina naspram 3,05% kod ostalih), pa nedostajanje nije uslovljeno brojem prethodnih kupovina.
+
+```{r}
+cat("\n--- Procenat NA u discount_percentage kada je num_promotions == 0 vs > 0 ---\n")
+print(
+  train_dataset %>%
+    mutate(has_promo = ifelse(num_promotions == 0, "0 promocija", "1+ promocija")) %>%
+    group_by(has_promo) %>%
+    summarise(
+      ukupno = n(),
+      broj_NA = sum(is.na(discount_percentage)),
+      procenat_NA = round(mean(is.na(discount_percentage)) * 100, 2)
+    )
+)
+```
+
+Udeo nedostajućih vrednosti u `discount_percentage` je ujednačen bez obzira na to da li postoje promocije (2,70% bez promocija naspram 3,08% sa promocijama), pa nema osnova da se nedostajući popusti automatski menjaju nulom.
+
+```{r}
+cat("\n--- Procenat NA u email_open_rate po kanalu prodaje ---\n")
+print(
+  train_dataset %>%
+    group_by(sales_channel) %>%
+    summarise(
+      ukupno = n(),
+      broj_NA = sum(is.na(email_open_rate)),
+      procenat_NA = round(mean(is.na(email_open_rate)) * 100, 2)
+    )
+)
+```
+
+Nedostajuće vrednosti u `email_open_rate` ravnomerno su raspoređene kroz sve kanale prodaje (od 2,85% za `Online` do 3,05% za `Direct Sales` i `Wholesale`), što znači da nisu vezane za konkretan kanal.
+
+```{r}
+cat("\n--- Procenat NA u customer_satisfaction_score po segmentu kupaca ---\n")
+print(
+  train_dataset %>%
+    group_by(customer_segment) %>%
+    summarise(
+      ukupno = n(),
+      broj_NA = sum(is.na(customer_satisfaction_score)),
+      procenat_NA = round(mean(is.na(customer_satisfaction_score)) * 100, 2)
+    )
+)
+```
+
+I kod `customer_satisfaction_score` procenat nedostajućih vrednosti je gotovo identičan u svim segmentima kupaca (od 2,87% za `Regular` do 3,29% za `Corporate`).
+
+Zaključak: Proverom svih navedenih odnosa potvrđeno je da nedostajuće vrednosti nisu posledica logičkih pravila između atributa, već se javljaju nasumično sa udelom od oko 3% u svim podgrupama. Zbog toga deterministička imputacija nije opravdana, te se u nastavku koristi MICE/PMM metoda isključivo nad trening skupom (bez ciljne promenljive `sales_revenue_usd`).
+
+
+# 3.9 Poređenje ciljne promenljive
+
+Kako bi se proverilo da li se prihod od prodaje razlikuje između redova sa i bez nedostajućih vrednosti, analizirana je ciljna promenljiva sales_revenue_usd. Za svaku promenljivu izračunate su srednja i medijalna vrednost prihoda za slučajeve kod kojih podatak nedostaje i slučajeve kod kojih je dostupan.
+
+```{r}
+target_comparison = data.frame(
+  Missing_variable = character(),
+  Status = character(),
+  Number_of_rows = integer(),
+  Mean_revenue = numeric(),
+  Median_revenue = numeric()
+)
+
+for (variable in missing_variables) {
+  
+  indicator_name = switch(
+    variable,
+    discount_percentage = "missing_discount",
+    customer_satisfaction_score = "missing_satisfaction",
+    email_open_rate = "missing_email",
+    days_since_last_purchase = "missing_days"
+  )
+  
+  status =ifelse(
+    missingness_data[[indicator_name]] == 1,
+    "Missing",
+    "Available"
+  )
+  
+  temp = data.frame(
+    Status = status,
+    Revenue = missingness_data$sales_revenue_usd
+  )
+  
+  summary_temp = temp %>%
+    group_by(Status) %>%
+    summarise(
+      Number_of_rows = n(),
+      Mean_revenue = mean(Revenue),
+      Median_revenue = median(Revenue)
+    )
+  
+  summary_temp$Missing_variable = variable
+  
+  target_comparison = rbind(
+    target_comparison,
+    summary_temp[, c(
+      "Missing_variable",
+      "Status",
+      "Number_of_rows",
+      "Mean_revenue",
+      "Median_revenue"
+    )]
+  )
+}
+
+target_comparison
+```
+
+# 3.10 Boxplot poređenje targeta
+
+Pored numeričkog poređenja, distribucije prihoda za redove sa i bez nedostajućih vrednosti u trening skupu prikazane su pomoću boxplot grafika. Pošto ciljna promenljiva `sales_revenue_usd` ima izraženu desnu asimetriju i ekstremne vrednosti, koristi se logaritamska skala radi preglednijeg prikaza.
+
+```{r}
+target_plot_data = data.frame(
+  sales_revenue_usd = missingness_data$sales_revenue_usd
+)
+
+for (variable in missing_variables) {
+  
+  indicator_name = switch(
+    variable,
+    discount_percentage = "missing_discount",
+    customer_satisfaction_score = "missing_satisfaction",
+    email_open_rate = "missing_email",
+    days_since_last_purchase = "missing_days"
+  )
+  
+  target_plot_data[[variable]] = ifelse(
+    missingness_data[[indicator_name]] == 1,
+    "Missing",
+    "Available"
+  )
+}
+
+target_plot_data_long = target_plot_data %>%
+  pivot_longer(
+    cols = all_of(missing_variables),
+    names_to = "Missing_variable",
+    values_to = "Status"
+  )
+
+ggplot(
+  target_plot_data_long,
+  aes(
+    x = Status,
+    y = sales_revenue_usd,
+    fill = Status
+  )
+) +
+  geom_boxplot(
+    color = "#2C3E50", 
+    outlier.color = "#E74C3C", 
+    outlier.size = 1.5, 
+    outlier.shape = 16,
+    alpha = 0.8
+  ) +
+  scale_y_log10() +
+  facet_wrap(~ Missing_variable) +
+  labs(
+    title = "Prihod u odnosu na prisustvo nedostajućih vrednosti (Train set)",
+    x = "Status vrednosti",
+    y = "Sales revenue (log skala)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    legend.position = "none"
+  )
+```
+
+Analizom boxplot dijagrama za sva četiri posmatrana feature-a (customer_satisfaction_score, days_since_last_purchase, discount_percentage i email_open_rate) uočava se da ne postoji značajna razlika u distribuciji prihoda (Sales revenue) između grupa sa prisutnim (Available) i nedostajućim (Missing) vrednostima. Medijane i interkvartilni rasponi prihoda su gotovo identični u obe grupe za svaki feature. Veći broj ekstremnih vrednosti u kategoriji Available posledica je znatno većeg uzorka. Ovi rezultati ukazuju na to da prisustvo nedostajućih vrednosti nije uslovljeno visinom ostvarenog prihoda.
+
+# 3.11 MCAR analiza
+
+Na osnovu prethodno sprovedenih analiza ispituje se da li je razumno pretpostaviti da nedostajuće vrednosti nastaju potpuno nasumično, odnosno da li je MCAR (Missing Completely At Random) pretpostavka prihvatljiva. Pri tome se ne oslanjamo samo na jedan rezultat, već kombinujemo analizu obrazaca nedostajućih vrednosti, testove nezavisnosti i poređenje ciljne promenljive.Za dodatnu formalnu proveru koristi se MCAR test iz paketa MICE.
+
+```{r}
+# 1. Filtriramo samo numeričke kolone trening skupa i uklanjamo 'id' ako je ostao
+mcar_data = train_dataset %>%
+  select(where(is.numeric)) %>%
+  select(-any_of("id"))
+
+# 2. Uzimamo reprezentativni uzorak od 5000 redova radi uštede memorije
+set.seed(123)
+mcar_data_sample = mcar_data %>%
+  slice_sample(n = 5000)
+
+# 3. Pokretanje brze MICE imputacije za test
+mcar_imp = mice(
+  mcar_data_sample,
+  m = 3,
+  method = "pmm",
+  maxit = 3,
+  printFlag = FALSE,
+  seed = 123
+)
+
+# 4. Pokretanje MCAR testa
+mcar_result = mice::mcar(
+  mcar_data_sample,
+  imputed = mcar_imp,
+  replications = 200,
+  alpha = 0.05
+)
+
+# Prikaz rezultata
+mcar_result
+```
+
+Formalni Hawkins test je pokazao statističku značajnost usled narušene višedimenzionalne normalnosti podataka. Međutim, Anderson-Darling rank test, koji ne zavisi od pretpostavke normalnosti, nije pokazao statističku značajnost ($p = 0.681$). Kako prethodni $\chi^2$ testovi i poređenja distribucije ciljne promenljive takođe ne ukazuju na povezanost nedostajanja sa posmatranim promenljivama, MCAR (Missing Completely At Random) se prihvata kao razumna radna pretpostavka. Pored toga, primenjena MICE/PMM metoda ostaje u potpunosti metodološki opravdana i u slučaju šireg MAR (Missing At Random) mehanizma.
+
+# 3.12 Strategija imputacije nedostajućih vrednosti (MICE / PMM)
+
+Nakon analize nedostajućih vrednosti, kao jedinstvena strategija za obradu izabrana je napredna metoda MICE sa PMM (Predictive Mean Matching) algoritmom. Jednostavnije strategije unapred su odbačene iz metodoloških razloga:
+
+Complete-case analiza (uklanjanje redova): dovela bi do nepotrebnog gubitka značajnog dela skupa podataka.
+Imputacija medijanom ili srednjom vrednošću: veštački bi smanjila varijansu i narušila prirodne korelacije između atributa.
+
+Kako bi se u potpunosti sprečilo curenje podataka (data leakage), imputacija se sprovodi isključivo nad trening skupom (`train_dataset`), pri čemu je ciljna promenljiva `sales_revenue_usd` izuzeta iz procesa imputacije.
+
+```{r}
+# Uklanjamo identifikatore, datum i ciljnu promenljivu (sales_revenue_usd)
+mice_data = train_dataset %>%
+  select(-id, -date, -sales_revenue_usd)
+
+set.seed(123)
+mice_model = mice(
+  mice_data,
+  m = 5,
+  method = "pmm",
+  maxit = 5,
+  printFlag = FALSE,
+  seed = 123
+)
+
+# Trening skup bez nedostajućih vrednosti
+train_clean = complete(mice_model, 1)
+
+# Vraćanje id, date i sales_revenue_usd kolona
+train_clean$id = train_dataset$id
+train_clean$date = train_dataset$date
+train_clean$sales_revenue_usd = train_dataset$sales_revenue_usd
+
+# Reorganizacija kolona da budu u originalnom redosledu
+train_clean = train_clean %>%
+  select(colnames(train_dataset))
+
+# Provera: Potvrda da nema preostalih NA vrednosti u trening skupu
+colSums(is.na(train_clean))
+```
+
+# 4 Feature engineering
+
+U ovom poglavlju kreiramo nove feature na osnovu postojećih podataka kako bismo modelima mašinskog učenja pružili dodatne ulazne informacije.
+
+Kreirani su sledeći feature-i:
+
+## 4.1 Kreiranje finansijskih i marketinških pokazatelja
+
+total_ad_spend: Predstavlja koliko je novca ukupno otišlo na reklame, kada saberemo online i offline troškove.
+
+```{r}
+train_clean$total_ad_spend = train_clean$ad_spend_online_usd + train_clean$ad_spend_offline_usd
+```
+
+online_share: Pokazuje koliki udeo u ukupnom budžetu za reklame zauzima baš online oglašavanje, što nam otkriva koliko je neka kampanja digitalno orijentisana.
+
+```{r}
+train_clean$online_share = ifelse(train_clean$total_ad_spend > 0, train_clean$ad_spend_online_usd / train_clean$total_ad_spend, 0)
+```
+
+budget_utilization: Pokazuje nam koliki deo ukupno namenjenog budžeta je stvarno potrošen na reklame.
+
+```{r}
+train_clean$budget_utilization = ifelse(train_clean$marketing_budget_usd > 0, train_clean$total_ad_spend / train_clean$marketing_budget_usd, 0)
+```
+
+unspent_budget: Predstavlja ostatak novca koji je bio planiran u budžetu, ali na kraju nije potrošen na oglašavanje.
+
+```{r}
+train_clean$unspent_budget = train_clean$marketing_budget_usd - train_clean$total_ad_spend
+```
+
+spend_per_rep: Predstavlja koliko je novca za reklame potrošeno po jednom prodajnom predstavniku, što nam pomaže da vidimo opterećenje i efikasnost tima na terenu.
+
+```{r}
+train_clean$spend_per_rep = train_clean$total_ad_spend / train_clean$num_sales_representatives
+```
+
+spend_per_promotion: Predstavlja koliko je novca uloženo po jednoj aktivnoj akciji ili popustu.
+
+```{r}
+train_clean$spend_per_promotion =ifelse(train_clean$num_promotions > 0, train_clean$total_ad_spend / train_clean$num_promotions, train_clean$total_ad_spend)
+```
+
+budget_per_traffic: Predstavlja odnos između ukupnog budžeta i broja ljudi koji su posetili sajt.
+
+```{r}
+train_clean$budget_per_traffic = train_clean$marketing_budget_usd / train_clean$website_traffic
+```
+
+
+### 4.1.1 Vizuelizacija finansijskih i marketinških pokazatelja
+
+```{r, fig.width=11, fig.height=8}
+fin_plot_data = train_clean %>%
+  select(
+    total_ad_spend, online_share, budget_utilization, unspent_budget,
+    spend_per_rep, spend_per_promotion, budget_per_traffic
+  ) %>%
+  pivot_longer(cols = everything(), names_to = "Feature", values_to = "Vrednost")
+
+ggplot(fin_plot_data, aes(x = Vrednost)) +
+  geom_histogram(bins = 35, fill = "#3498db", color = "#2980b9", alpha = 0.85) +
+  facet_wrap(~ Feature, scales = "free", ncol = 2) +
+  labs(
+    title = "Distribucije novokreiranih finansijskih i marketinških pokazatelja (Train set)",
+    x = "Vrednost",
+    y = "Broj opservacija"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Na prikazanim histogramima uočavaju se dva jasna obrasca: pokazatelji udela (`online_share` i `budget_utilization`) imaju uredne, približno simetrične distribucije bez ekstremnih iskakanja, dok novčani i odnosni pokazatelji (`total_ad_spend`, `unspent_budget`, `spend_per_rep`, `spend_per_promotion` i `budget_per_traffic`) pokazuju izraženu desnu asimetriju usled malog broja kampanja sa veoma velikim budžetima.
+
+
+## 4.2 Logaritamske transformacije i analiza distribucija
+
+log_budget, log_traffic, log_followers logaritamski transformisane vrednosti budžeta, poseta sajtu i broja pratilaca,čijom se primenom smanjuje visoka asimetrija podataka i ublažava uticaj ekstremnih vrednosti na modele.
+
+```{r}
+train_clean$log_budget = log(train_clean$marketing_budget_usd)
+train_clean$log_traffic = log(train_clean$website_traffic)
+train_clean$log_followers = log(train_clean$social_media_followers + 1)
+```
+
+### 4.2.1 Analiza distribucija pre i posle transformacije
+
+```{r}
+summary(train_clean[, c("marketing_budget_usd", "log_budget", 
+                    "website_traffic", "log_traffic", 
+                    "social_media_followers", "log_followers")])
+```
+```{r}
+dist_plot_data = train_clean %>%
+  select(
+    marketing_budget_usd, log_budget,
+    website_traffic, log_traffic,
+    social_media_followers, log_followers
+  ) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "Promenljiva",
+    values_to = "Vrednost"
+  ) %>%
+  mutate(
+    Promenljiva = factor(
+      Promenljiva,
+      levels = c(
+        "marketing_budget_usd", "log_budget",
+        "website_traffic", "log_traffic",
+        "social_media_followers", "log_followers"
+      )
+    )
+  )
+
+ggplot(dist_plot_data, aes(x = Vrednost)) +
+  geom_histogram(bins = 40, fill = "#3498db", color = "#2980b9", alpha = 0.85) +
+  facet_wrap(~ Promenljiva, scales = "free", ncol = 2) +
+  labs(
+    title = "Distribucije pre i posle logaritamske transformacije (Train set)",
+    x = "Vrednost",
+    y = "Broj opservacija"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+
+```
+Pogled na statistiku i prikazane histograme pre i posle transformacije odlično ilustruje problem koji smo imali sa originalnim podacima. Kod početnih vrednosti za budžet, posete i pratioce (leva strana grafika) vidimo izrazitu desnu asimetriju i ogroman raskorak između medijane i proseka (recimo, kod saobraćaja je medijana oko 8.000, a prosek skače na preko 24.000 zbog nekoliko drastično velikih vrednosti na desnom kraju). Kada smo primenili logaritam (desna strana grafika), distribucije su dobile zvonolik, približno simetričan oblik (sa malim gomilanjem na samoj donjoj granici kod budžeta i pratilaca usled minimalnih vrednosti od 500 i 100), prosek i medijana su se praktično poklopili, a ekstremni rasponi su svedeni na normalnu meru. Time smo eliminisali uticaj velikih brojeva, pa će modeli moći znatno stabilnije i preciznije da uče na ovim podacima.
+
+## 4.3 Vremenske karakteristike (Time Features)
+
+Iz datumske kolone `date` izvlačimo dodatne vremenske atribute korisne za praćenje sezonalnosti, nedeljnih obrazaca i dugoročnog trenda prodaje.
+
+`quarter` i `month`: Pošto inicijalna kolona `season` u originalnom skupu zapravo predstavlja kvartal u godini (`Q1`–`Q4`), radi bolje interpretabilnosti preimenovana je u `quarter` (umesto ponovnog izvlačenja iz datuma), dok je iz kolone `date` izvučena oznaka meseca (`month`).
+
+```{r}
+train_clean$date = as.Date(train_clean$date)
+train_clean$month = format(train_clean$date, "%m")
+# Preimenovanje postojeće kolone 'season' u 'quarter' radi bolje interpretabilnosti
+train_clean = train_clean %>%
+  rename(quarter = season)
+```
+
+day_of_week: Dan u nedelji kada je transakcija zabeležena.
+
+```{r}
+train_clean$day_of_week = weekdays(train_clean$date)
+```
+
+is_weekend: Indikator (0 ili 1) koji govori da li je kupovina obavljena tokom vikenda ili ne .
+
+```{r}
+train_clean$is_weekend = ifelse(format(train_clean$date, "%u") %in% c("6", "7"), 1, 0)
+table(train_clean$is_weekend)
+```
+
+is_year_end: Pokazuje da li transakcija pada u decembar, period pojačanih prazničnih aktivnosti.
+
+```{r}
+train_clean$is_year_end=ifelse(format(train_clean$date, "%m") == "12", 1, 0)
+```
+
+days_since_start: Linearni trend koji meri koliko je dana prošlo od prvog zabeleženog datuma u setu, hvatajući dugoročni rast ili pad.
+
+```{r}
+train_clean$days_since_start = as.numeric(train_clean$date - min(train_clean$date, na.rm = TRUE))
+```
+
+season: Definiše meteorološku sezonu u kojoj je ostvarena prodaja.
+
+```{r}
+train_clean$season = case_when(
+  train_clean$month %in% c("12", "01", "02") ~ "Zima",
+  train_clean$month %in% c("03", "04", "05") ~ "Proleće",
+  train_clean$month %in% c("06", "07", "08") ~ "Leto",
+  train_clean$month %in% c("09", "10", "11") ~ "Jesen",
+  TRUE ~ "Nepoznato"
+)
+
+```
+
+
+### 4.3.1 Vizuelizacija vremenskih karakteristika
+
+```{r, fig.width=10, fig.height=6}
+time_plot_data = train_clean %>%
+  mutate(
+    is_weekend_lbl = ifelse(is_weekend == 1, "Vikend", "Radni dan"),
+    is_year_end_lbl = ifelse(is_year_end == 1, "Decembar", "Ostali meseci")
+  ) %>%
+  select(quarter, season, is_weekend_lbl, is_year_end_lbl) %>%
+  pivot_longer(cols = everything(), names_to = "Feature", values_to = "Kategorija")
+
+ggplot(time_plot_data, aes(x = Kategorija, fill = Feature)) +
+  geom_bar(alpha = 0.85, color = "#2C3E50") +
+  facet_wrap(~ Feature, scales = "free", ncol = 2) +
+  labs(
+    title = "Raspodela vremenskih karakteristika (Train set)",
+    x = "Kategorija",
+    y = "Broj opservacija"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    legend.position = "none"
+  )
+```
+Na prikazanom grafikonu data je raspodela opservacija za četiri novokreirane vremenske karakteristike na trening skupu (train_clean):
+
+quarter pokazuje ravnomernu ili sezonsku zastupljenost transakcija po kvartalima (Q1–Q4).
+
+season prikazuje broj opservacija po meteorološkim godišnjim dobima (Zima, Proleće, Leto, Jesen), čime je potvrđeno da su datumi pravilno mapirani bez nepoznatih vrednosti.
+
+is_weekend_lbl upoređuje broj transakcija ostvarenih radnim danima i tokom vikenda (očekivano veći broj tokom 5 radnih dana u odnosu na 2 dana vikenda).
+
+is_year_end_lbl izdvaja decembar u odnosu na ostalih 11 meseci, kako bi modeli mogli da uhvate potencijalni praznični skok u prodaji.
+
+
+## 4.4 Karakteristike kupaca (Customer Features)
+
+### 4.4.1 purchase_frequency
+Predstavlja intenzitet kupovine, odnosno odnos broja prethodnih kupovina i broja dana od poslednje kupovine (u slučajevima gde je `days_since_last_purchase > 0`).
+
+```{r}
+train_clean$purchase_frequency = ifelse(
+  !is.na(train_clean$days_since_last_purchase) & train_clean$days_since_last_purchase > 0,
+  train_clean$num_previous_purchases / train_clean$days_since_last_purchase,
+  train_clean$num_previous_purchases
+)
+
+summary(train_clean$purchase_frequency)
+```
+
+```{r, fig.width=8, fig.height=4.5}
+ggplot(train_clean, aes(x = purchase_frequency)) +
+  geom_histogram(bins = 40, fill = "#3498db", color = "#2980b9", alpha = 0.85) +
+  scale_x_log10() +
+  labs(
+    title = "Distribucija učestalosti kupovine (purchase_frequency, log skala)",
+    x = "purchase_frequency (log10 skala)",
+    y = "Broj opservacija"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+Na osnovu deskriptivne statistike i histograma na logaritamskoj skali, većina kupaca ima nisku učestalost kupovine — medijana iznosi 0,027, a interkvartilni raspon (IQR) kreće se od 0,016 do 0,055, gde se nalazi i vrh distribucije. Zbog malog broja opservacija sa veoma visokim vrednostima (maksimum dostiže 12,00), distribucija je izrazito desno asimetrična, što potvrđuje i razlika između medijane (0,027) i aritmetičke sredine (0,105).
+
+### 4.4.2 is_returning
+Logički indikator (`0` ili `1`) koji razdvaja kupce sa jačom istorijom/statusom stalnog kupca od ostalih.
+
+```{r}
+train_clean$is_returning = ifelse(
+  train_clean$customer_segment == "Regular" | train_clean$num_previous_purchases > 1,
+  1,
+  0
+)
+
+table(train_clean$is_returning)
+round(prop.table(table(train_clean$is_returning)) * 100, 2)
+```
+```{r, fig.width=7, fig.height=4.5}
+ggplot(train_clean, aes(x = factor(is_returning, levels = c(0, 1), labels = c("Ne (0)", "Da (1)")),
+                        fill = factor(is_returning))) +
+  geom_bar(alpha = 0.85, color = "#2C3E50") +
+  geom_text(stat = "count", aes(label = after_stat(count)), vjust = -0.5, size = 4) +
+  labs(
+    title = "Raspodela indikatora is_returning (Train set)",
+    x = "Povratni kupac (is_returning)",
+    y = "Broj opservacija"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    legend.position = "none"
+  )
+```
+Na osnovu dobijene tabele i stubičastog dijagrama, uočava se izrazita nebalansiranost indikatora is_returning: čak 46.790 opservacija (97,48%) pripada kategoriji povratnih kupaca (Da (1)), dok svega 1.210 opservacija (2,52%) pripada kategoriji novih, odnosno kupaca sa slabijom istorijom (Ne (0)). Ovakav rezultat je posledica same strukture podataka (velika većina kupaca ima više od jedne prethodne kupovine) i ukazuje na to da ova promenljiva ima veoma malu varijansu, pa će njen potencijalni doprinos modelima biti detaljno ispitan u fazi selekcije atributa.
+
+
+
+### 4.4.3 customer_age_group
+Pre same podele na starosne grupe, proveravamo stvarnu distribuciju promenljive `customer_age` (kvartile, minimum i maksimum) kako bismo opravdali izbor granica.
+
+```{r}
+summary(train_clean$customer_age)
+```
+
+Na osnovu opsega godina u podacima i standardnih demografskih/generacijskih granica koje ravnomerno pokrivaju distribuciju, `customer_age` je podeljena u 4 grupe: do 25, 26–40, 41–60 i preko 60 godina.
+
+```{r}
+train_clean$customer_age_group = cut(
+  train_clean$customer_age,
+  breaks = c(0, 25, 40, 60, 100),
+  labels = c("Mladi (do 25)", "Srednje doba (26-40)", "Stariji (41-60)", "Veterani (60+)"),
+  include.lowest = TRUE
+)
+
+# Prikaz tačnog broja i procenta kupaca po grupama
+age_summary = train_clean %>%
+  count(customer_age_group) %>%
+  mutate(procenat = round(n / sum(n) * 100, 2))
+age_summary
+```
+
+```{r, fig.width=8, fig.height=4.5}
+ggplot(train_clean, aes(x = customer_age_group, fill = customer_age_group)) +
+  geom_bar(alpha = 0.85, color = "#2C3E50") +
+  geom_text(stat = "count", aes(label = after_stat(count)), vjust = -0.5, size = 3.8) +
+  labs(
+    title = "Broj kupaca po starosnim grupama (Train set)",
+    x = "Starosna grupa",
+    y = "Broj opservacija"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    legend.position = "none"
+  )
+```
+
+Starost kupaca u trening skupu kreće se od 18 do 74 godine, sa medijanom od 46 i aritmetičkom sredinom od 45,83 godine (prvi kvartil je 31, a treći 60). Na osnovu izabrane podele na četiri starosne grupe dobijena je uravnotežena raspodela bez praznih ili zanemarljivo malih kategorija: najbrojnija je grupa Stariji (41–60) sa 16.705 kupaca (34,80%), zatim slede Srednje doba (26–40) sa 12.751 (26,56%) i Veterani (60+) sa 11.677 (24,33%), dok je najmanje zastupljena grupa Mladi (do 25) sa 6.867 kupaca (14,31%). Ovakva kategorizacija omogućava modelima da jasno uoče potencijalne razlike u kupovnim navikama između različitih generacija.
+
+## 4.5 Tržišne i digitalne karakteristike (Market & Digital Features)
+
+price_advantage: Prikazuje našu cenovnu prednost u odnosu na konkurenciju, dobijenu preko indeksa cene konkurencije (competitor_price_index).
+
+```{r}
+train_clean$price_advantage = ifelse(
+  !is.na(train_clean$competitor_price_index),
+  (1-train_clean$competitor_price_index ) * 100,
+  NA
+)
+```
+
+effective_discount: Kombinuje procenat odobrenog popusta i broj aktivnih promocija da vidimo ukupni efekat popusta na kupca.
+
+```{r}
+train_clean$effective_discount = train_clean$discount_percentage * train_clean$num_promotions
+```
+
+estimated_conversions: Daje procenu broja ostvarenih kupovina na osnovu poseta sajtu i stope konverzije.
+
+```{r}
+train_clean$estimated_conversions = train_clean$website_traffic * train_clean$conversion_rate
+```
+
+traffic_per_follower: Meri odnos poseta sajtu i broja pratilaca na društvenim mrežama.
+
+```{r}
+train_clean$traffic_per_follower = train_clean$website_traffic / (train_clean$social_media_followers + 1)
+```
+
+
+### 4.5.1 Vizuelizacija tržišnih i digitalnih karakteristika
+
+```{r, fig.width=11, fig.height=6.5}
+market_plot_data = train_clean %>%
+  select(
+    price_advantage,
+    effective_discount,
+    estimated_conversions,
+    traffic_per_follower
+  ) %>%
+  pivot_longer(cols = everything(), names_to = "Feature", values_to = "Vrednost")
+
+ggplot(market_plot_data, aes(x = Vrednost)) +
+  geom_histogram(bins = 35, fill = "#3498db", color = "#2980b9", alpha = 0.85) +
+  facet_wrap(~ Feature, scales = "free", ncol = 2) +
+  labs(
+    title = "Distribucije tržišnih i digitalnih karakteristika (Train set)",
+    x = "Vrednost",
+    y = "Broj opservacija"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Na prikazanim histogramima uočavaju se različiti oblici distribucija novokreiranih pokazatelja:
+price_advantage  ima ujednačenu, simetričnu raspodelu centriranu oko 0 (u rasponu od −30 do +30), bez ekstremnih vrednosti.
+effective_discount je umereno desno asimetričan sa najvećim brojem opservacija kod manjih kombinovanih popusta.
+estimated_conversions i traffic_per_follower pokazuju izrazitu desnu asimetriju, gde je većina vrednosti koncentrisana blizu nule uz manji broj kampanja sa znatno većim brojem konverzija, odnosno poseta po pratiocu.
+
+## 4.6 Interakcije feature-a (Feature Interactions)
+
+segment_product: Kombinuje segment kupaca i kategoriju proizvoda, da vidimo koji tipovi kupaca preferiraju koje proizvode.
+
+```{r}
+train_clean$segment_product = as.factor(paste(train_clean$customer_segment, train_clean$product_category, sep = "_"))
+```
+
+season_product: Spaja sezonu i kategoriju proizvoda radi praćenja sezonskih promena u potražnji.
+
+```{r}
+train_clean$season_product = as.factor(paste(train_clean$season, train_clean$product_category, sep = "_"))
+```
+
+channel_segment: Povezuje kanal prodaje sa segmentom kupaca, otkrivajući preko kog kanala koji kupci najčešće trguju.
+
+```{r}
+train_clean$channel_segment = as.factor(paste(train_clean$sales_channel, train_clean$customer_segment, sep = "_"))
+```
+
+## 4.6.1 Vizuelizacija kategorijskih interakcija
+
+Pošto interakcije kombinuju dve kategorijske promenljive, broj kategorija je veći, pa su prikazani horizontalni stubičasti dijagrami za svaku novu interakciju (`segment_product`, `season_product`, `channel_segment`).
+
+```{r, fig.width=10, fig.height=7}
+ggplot(train_clean, aes(y = fct_infreq(segment_product))) +
+  geom_bar(fill = "#3498db", color = "#2C3E50", alpha = 0.85) +
+  labs(
+    title = "Raspodela interakcije segment_product (Train set)",
+    x = "Broj opservacija",
+    y = "Segment × Kategorija proizvoda"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Stubičasti dijagram prikazuje učestalost svih kombinacija segmenta kupaca i kategorije proizvoda, sortiranu od najbrojnije ka najređoj. Jasno se uočava koje kombinacije dominiraju u trening skupu (npr. Regular segment u kombinaciji sa najprodavanijim kategorijama), dok su sve kategorije dovoljno zastupljene da modeli mogu pouzdano da uče iz njih.
+
+
+
+```{r, fig.width=10, fig.height=7}
+ggplot(train_clean, aes(y = fct_infreq(season_product))) +
+  geom_bar(fill = "#2ecc71", color = "#2C3E50", alpha = 0.85) +
+  labs(
+    title = "Raspodela interakcije season_product (Train set)",
+    x = "Broj opservacija",
+    y = "Sezona × Kategorija proizvoda"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Prikazana je raspodela interakcije godišnjeg doba i kategorije proizvoda. Ravnomerna zastupljenost kombinacija omogućava modelima da ispitaju da li se potražnja za određenim kategorijama proizvoda menja u zavisnosti od sezone.
+
+
+```{r, fig.width=10, fig.height=7}
+ggplot(train_clean, aes(y = fct_infreq(channel_segment))) +
+  geom_bar(fill = "#e67e22", color = "#2C3E50", alpha = 0.85) +
+  labs(
+    title = "Raspodela interakcije channel_segment (Train set)",
+    x = "Broj opservacija",
+    y = "Kanal prodaje × Segment kupaca"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Grafik ilustruje zastupljenost kombinacija kanala prodaje i segmenta kupaca. Time se vizuelno potvrđuje preko kojih kanala najčešće kupuju pojedini segmenti i da nema praznih ili zanemarljivo malih kategorija koje bi mogle da destabilizuju modele.
+
+## 4.7 Provera i verifikacija novih feature-a
+
+Proveravamo sve nove feature kako bismo utvrdili osnovnu statistiku, potvrdili ispravnost formula i osigurali da u njima nema neočekivanih anomalija.
+
+```{r}
+engineered_cols = c(
+  "total_ad_spend", "online_share", "budget_utilization", "unspent_budget", 
+  "spend_per_rep", "spend_per_promotion", "budget_per_traffic", "log_budget", 
+  "log_traffic", "log_followers", "purchase_frequency", "price_advantage", 
+  "effective_discount", "estimated_conversions", "traffic_per_follower"
+)
+
+summary(train_clean[, engineered_cols])
+colSums(is.na(train_clean[, engineered_cols]))
+sapply(train_clean[, engineered_cols], function(x) sum(is.infinite(x)))
+```
+Nakon detaljnog pregleda deskriptivne statistike, potvrđeno je da su svi novi feature-i uspešno generisani, bez ijedne nedostajuće ili beskonačne  vrednosti. Svi pokazatelji se kreću u očekivanim i logičnim opsezima (npr. online_share između 0,33 i 0,86; budget_utilization između 0,30 i 1,00; price_advantage simetrično oko 0, u rasponu od −30 do +30), bez znakova grešaka u formulama ili anomalija.
+
+## 4.8 Provera potencijalnog curenja podataka (Target Leakage Check)
+
+Zaštita od curenja podataka (*data leakage*) obezbeđena je samom metodologijom rada: skup je najpre podeljen na `train_dataset` i `test_dataset`, imputacija nedostajućih vrednosti (MICE/PMM) sprovedena je isključivo nad trening skupom uz izuzimanje ciljne promenljive `sales_revenue_usd`, a svi novi atributi kreirani su isključivo iz ulaznih promenljivih na `train_clean` skupu.
+
+Kao dodatna provera indirektnog curenja podataka, analizirane su Pirsonove korelacije između novokreiranih numeričkih atributa i ciljne promenljive `sales_revenue_usd`, kako bi se utvrdilo da li neki atribut ima nerealno visoku povezanost (npr. blisku 1,0).
+
+```{r}
+target_variable = "sales_revenue_usd"
+
+num_engineered = c(
+  "total_ad_spend", "online_share", "budget_utilization", "unspent_budget", 
+  "spend_per_rep", "spend_per_promotion", "budget_per_traffic", "log_budget", 
+  "log_traffic", "log_followers", "purchase_frequency", "price_advantage", 
+  "effective_discount", "estimated_conversions", "traffic_per_follower"
+)
+
+target_correlations = cor(
+  train_clean[, num_engineered],
+  train_clean[[target_variable]],
+  use = "complete.obs"
+)
+
+print(target_correlations)
+```
+Pregledom korelacija vidi se da nijedan novokreirani atribut nema sumnjivu korelaciju blisku 1,0 koja bi ukazivala na indirektno curenje ciljne promenljive. Najveće vrednosti zabeležene su kod finansijskih promenljivih vezanih za budžet i oglašavanje (total_ad_spend: 0.71; unspent_budget: 0.64; log_budget: 0.51; spend_per_promotion: 0.50), što je poslovno potpuno očekivano jer veće ulaganje u marketing prirodno prati i veći ostvareni prihod. Ostali atributi pokazuju slabe ili zanemarljive linearne korelacije.
+
+# 5 Eksplorativna analiza podataka (EDA) i analize outlier-a
+
+U ovom poglavlju sprovodimo univarijatnu analizu numeričkih i kategorijskih feature-a na trening skupu (`train_clean`), analiziramo distribuciju i transformaciju ciljne promenljive (`sales_revenue_usd`), kao i detaljnu analizu outlier-a primenom IQR metode.
+
+## 5.1 Univarijatna analiza numeričkih i kategorijskih feature-a
+
+Univarijatna analiza nam omogućava da sagledamo distribuciju, oblike asimetrije i zastupljenost vrednosti kroz ključne numeričke i kategorijske atribute. Za numeričke promenljive kod kojih je u odeljku 4.2 primenjena logaritamska transformacija prikazane su upravo transformisane verzije (`log_budget`, `log_traffic`, `log_followers`).
+
+### 5.1.1 Analiza marketing budžeta (log_budget)
+
+```{r}
+ggplot(train_clean, aes(x = log_budget)) +
+  geom_histogram(bins = 30, fill = "#3498DB", color = "#2C3E50", alpha = 0.8) +
+  theme_minimal() +
+  labs(title = "Histogram: Logaritmovani Marketing Budžet", 
+       x = "log(Marketing Budžet)", 
+       y = "Frekvencija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Nakon logaritamske transformacije, distribucija marketing budžeta (`log_budget`) ima zvonolik, približno simetričan oblik. Ekstremna desna asimetrija prisutna u originalnoj promenljivoj uspešno je uklonjena, dok se na samoj levoj ivici primećuje malo gomilanje vrednosti usled donje granice budžeta (500 USD).
+
+### 5.1.2 Analiza poseta sajtu (log_traffic)
+
+```{r}
+ggplot(train_clean, aes(x = log_traffic)) +
+  geom_histogram(bins = 30, fill = "#E67E22", color = "#2C3E50", alpha = 0.8) +
+  theme_minimal() +
+  labs(title = "Histogram: Logaritmovane Posete sajtu", 
+       x = "log(Website Traffic)", 
+       y = "Frekvencija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Histogram logaritmovanih poseta sajtu (`log_traffic`) pokazuje praktično simetričnu, normalnu raspodelu centriranu oko vrednosti 9. Time je neutralisan uticaj malog broja kampanja sa izuzetno velikim saobraćajem koji je u originalnim podacima stvarao izrazitu desnu asimetriju.
+
+### 5.1.3 Analiza broja pratilaca na društvenim mrežama (log_followers)
+
+```{r}
+ggplot(train_clean, aes(x = log_followers)) +
+  geom_histogram(bins = 30, fill = "#9B59B6", color = "#2C3E50", alpha = 0.8) +
+  theme_minimal() +
+  labs(title = "Histogram: Logaritmovani Pratioci na društvenim mrežama", 
+       x = "log(Broj pratilaca + 1)", 
+       y = "Frekvencija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Logaritamska transformacija broja pratilaca (`log_followers`) uspešno je svela originalni raspon na zvonoliku, znatno stabilniju distribuciju. Kao i kod budžeta, primetan je mali skok na samoj donjoj granici skale (minimum od 100 pratilaca), ali je opšti oblik raspodele sada znatno pogodniji za modelovanje.
+
+### 5.1.4 Transakcije po regionima (region)
+
+```{r}
+ggplot(train_clean, aes(x = region, fill = region)) +
+  geom_bar(alpha = 0.8, show.legend = TRUE) +
+  theme_minimal() +
+  labs(title = "Bar plot: Zastupljenost po regionima", 
+       x = "Region", 
+       y = "Broj transakcija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+Grafik pokazuje značajne varijacije u ukupnom broju transakcija po regionima. Dok gradovi poput Kaira, Rijada i Aleksandrije beleže najveći obim transakcija, drugi regioni poput Amana, Kasablanke i Kuvajta imaju znatno manju zastupljenost u bazi.
+
+### 5.1.5 Kategorije proizvoda (product_category)
+
+```{r}
+ggplot(train_clean, aes(x = product_category, fill = product_category)) +
+  geom_bar(alpha = 0.8, show.legend = TRUE) +
+  theme_minimal() +
+  labs(title = "Bar plot: Kategorije proizvoda", 
+       x = "Kategorija proizvoda", 
+       y = "Broj transakcija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+Kategorije proizvoda su ravnomerno zastupljene u uzorku. Nema ekstremnih oscilacija niti dominacije jedne kategorije nauštrb ostalih, što obezbeđuje kvalitetnu osnovu i stabilnost podataka za dalje modelovanje i analizu uticaja pojedinačnih kategorija na prihode.
+
+## 5.2 Analiza i transformacija ciljne promenljive (sales_revenue_usd)
+
+### 5.2.1 Izračunavanje asimetrije originalne ciljne promenljive
+
+```{r}
+calculate_skewness = function(x) {
+  n = length(x)
+  sum((x - mean(x))^3) / (n * sd(x)^3)
+}
+
+original_skew = calculate_skewness(train_clean$sales_revenue_usd)
+print(paste("Asimetrija (Skewness) originalnog prihoda:", round(original_skew, 4)))
+```
+
+To je izuzetno visoka pozitivna asimetrija, što znači da je prihod narušen malim brojem ogromnih vrednosti koje vuku prosek daleko udesno.
+
+### 5.2.2 Poređenje originalne i logaritamske distribucije prihoda
+
+```{r}
+train_clean$log_revenue = log(train_clean$sales_revenue_usd)
+revenue_comparison_df = train_clean %>%
+  select(sales_revenue_usd, log_revenue) %>%
+  pivot_longer(everything(), names_to = "Metric", values_to = "Value")
+
+ggplot(revenue_comparison_df, aes(x = Value, fill = Metric)) +
+  geom_histogram(bins = 30, color = "#2C3E50", alpha = 0.8, show.legend = FALSE) +
+  facet_wrap(~ Metric, scales = "free", ncol = 2, 
+             labeller = labeller(Metric = c("sales_revenue_usd" = "Originalni prihodi (USD)", 
+                                            "log_revenue" = "Logaritmovani prihodi (Log Revenue)"))) +
+  theme_minimal() +
+  labs(title = "Poređenje distribucije prihoda pre i posle log-transformacije", 
+       x = "Vrednost feature-a", y = "Frekvencija") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        strip.text = element_text(face = "bold", size = 11))
+```
+
+Matematička analiza potvrđuje izuzetno visoku pozitivnu asimetriju originalnog prihoda (skewness = 6.63). Sa desne strane grafikona prikazan je originalni prihod sa izraženim dugim desnim repom. Primena logaritamske transformacije (levo) uspešno svodi distribuciju na stabilan, približno normalan oblik
+
+### 5.2.3 Q-Q plot za proveru normalnosti log-transformisanog prihoda
+
+```{r}
+set.seed(123)
+
+sample_revenue = sample(train_clean$log_revenue, min(5000, length(train_clean$log_revenue)))
+
+qqnorm(sample_revenue, main = "Q-Q Plot - Log-transformisani prihod", col = "#2980B9")
+qqline(sample_revenue, col = "#C0392B", lwd = 2)
+
+```
+
+Q-Q plot nam pokazuje da se tačkice u sredini lepo drže linije, uz neka manja odstupanja na krajevima, ovo nam potvrđuje da je log-transformacija uspešno prilagodila podatke u formu koja je sasvim stabilna za dalje modelovanje.
+
+## 5.3 Analiza outlier-a 
+
+Identifikujemo ekstremne opservacije za prihod primenom interkvartilnog opsega (IQR). Važna napomena: outlier-i se ne brišu automatski.
+
+```{r}
+Q1 = quantile(train_clean$sales_revenue_usd, 0.25)
+Q3 = quantile(train_clean$sales_revenue_usd, 0.75)
+IQR_value = Q3 - Q1
+
+lower_bound = Q1 - 1.5 * IQR_value
+upper_bound = Q3 + 1.5 * IQR_value
+
+outliers_revenue = train_clean$sales_revenue_usd[train_clean$sales_revenue_usd < lower_bound | train_clean$sales_revenue_usd > upper_bound]
+
+print(paste("Donja granica:", round(lower_bound, 2)))
+print(paste("Gornja granica:", round(upper_bound, 2)))
+print(paste("Broj identifikovanih outlier-a po IQR metodi:", length(outliers_revenue)))
+print(paste("Procenat outlier-a u ukupnom skupu:", round((length(outliers_revenue) / nrow(train_clean)) * 100, 2), "%"))
+```
+
+Formula nam je izbacila gornju granicu na 13.654,18 USD, a sve preko toga je označila kao outlier. Tako smo dobili 3.061 takvih redova, što čini 6,36% ukupnog skupa podataka.
+
+Iako deluje kao veliki procenat, u svetu prodaje i marketinga skroz je normalno da neke kampanje iskoče i ostvaruju znatno više prihode u odnosu na prosek. To nisu nikakve greške, već naši najuspešniji rezultati. Upravo zato ovi outlier-i nisu uklonjeni iz skupa podataka, kako se ne bi izgubile dragocene informacije i model ne bi imao na čemu da uči šta zapravo donosi najveći profit.
+
+## 5.4 Korelaciona analiza feature-a
+
+U ovom delu ispitujemo međusobnu povezanost numeričkih atributa i njihovu povezanost sa ciljnom promenljivom. Koristimo dve komplementarne mere:
+-Spearman-ov koeficijent korelacije, koji meri monotonu povezanost nad rangovima i otporniji je na izraženu asimetriju i ekstremne vrednosti.
+-Pearson-ov koeficijent korelacije, koji meri linearnu povezanost i predstavlja standardnu dijagnostiku za linearne modele (kao što je linearna regresija), posebno uz log-transformisanu ciljnu promenljivu `log_revenue`.
+
+### 5.4.1 Poređenje Spearman-ove i Pearson-ove korelacije
+
+```{r}
+numeric_cols_for_corr = train_clean %>%
+  select(
+    sales_revenue_usd, log_revenue, marketing_budget_usd, log_budget,
+    ad_spend_online_usd, ad_spend_offline_usd, num_promotions,
+    discount_percentage, num_sales_representatives, customer_age,
+    customer_satisfaction_score, competitor_price_index, website_traffic,
+    log_traffic, conversion_rate, email_open_rate, social_media_followers,
+    log_followers, days_since_last_purchase, num_previous_purchases,
+    total_ad_spend, online_share, budget_utilization, unspent_budget,
+    spend_per_rep, spend_per_promotion, budget_per_traffic,
+    purchase_frequency, traffic_per_follower
+  )
+
+spearman_matrix = cor(numeric_cols_for_corr, method = "spearman", use = "complete.obs")
+pearson_matrix  = cor(numeric_cols_for_corr, method = "pearson",  use = "complete.obs")
+
+corr_comparison = data.frame(
+  Feature = colnames(numeric_cols_for_corr),
+  Spearman_revenue = round(spearman_matrix["sales_revenue_usd", ], 3),
+  Pearson_revenue  = round(pearson_matrix["sales_revenue_usd", ], 3),
+  Pearson_log_rev  = round(pearson_matrix["log_revenue", ], 3),
+  row.names = NULL
+) %>%
+  filter(!Feature %in% c("sales_revenue_usd", "log_revenue")) %>%
+  arrange(desc(abs(Pearson_log_rev)))
+
+print(corr_comparison)
+```
+Uporedni prikaz Spearman-ove i Pearson-ove korelacije jasno pokazuje zašto su obe mere korisne. Najsnažniju povezanost sa prihodom ostvaruju finansijski pokazatelji vezani za budžet i oglašavanje: na originalnoj skali (`sales_revenue_usd`) najveće Pearson-ove korelacije imaju `marketing_budget_usd` (0,728), `total_ad_spend` (0,711), `ad_spend_online_usd` (0,697), `ad_spend_offline_usd` (0,685) i `unspent_budget` (0,639). Kada se posmatra log-transformisana ciljna promenljiva (`log_revenue`), najveću linearnu povezanost ostvaruje upravo logaritmovani budžet `log_budget` (0,565), što direktno potvrđuje opravdanost log-transformacije za modele linearne regresije. Kod `spend_per_rep` (0,423 naspram 0,298) i `num_previous_purchases` (0,093 naspram 0,049) Spearman-ova korelacija je nešto veća od Pearson-ove usled uticaja ekstremnih vrednosti. Ostali atributi (`website_traffic`, `email_open_rate`, `customer_age`, `social_media_followers`, `log_followers`) pokazuju zanemarljivu linearnu i monotonu povezanost sa prihodom.
+
+
+### 5.4.2 Vizuelni prikaz korelacije (Correlation bar plot)
+
+Korelacije direktno u odnosu na ciljnu promenljivu (sales_revenue_usd) prikazujemo preglednim horizontalnim stubastim dijagramom.
+
+```{r}
+ggplot(corr_comparison, aes(x = reorder(Feature, Spearman_revenue), y = Spearman_revenue, fill = Spearman_revenue > 0)) +
+  geom_col(alpha = 0.85, color = "#2C3E50") +
+  coord_flip() +
+  scale_fill_manual(values = c("#E74C3C", "#3498DB"), guide = "none") +
+  theme_minimal() +
+  labs(title = "Spearman-ova korelacija feature-a sa prihodom (sales_revenue_usd)",
+       x = "Obeležje",
+       y = "Koeficijent korelacije") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11),
+        axis.text.y = element_text(size = 9))
+```
+Sa grafika se jasno izdvajaju tri grupe feature-a u odnosu na prihod (sales_revenue_usd):
+
+Snažne pozitivne veze: Finansijska ulaganja (marketing_budget_usd, log_budget, total_ad_spend, ad_spend_online_usd, ad_spend_offline_usd, unspent_budget) ostvaruju najviše Spearman-ove korelacije (oko 0,47–0,52).
+
+Neutralna zona: Većina ostalih feature-a (budget_utilization, website_traffic, log_traffic, online_share, email_open_rate, customer_age, social_media_followers, log_followers) ima korelaciju veoma blisku nuli.
+
+Blage negativne veze: num_sales_representatives, days_since_last_purchase, competitor_price_index i discount_percentage beleže blago negativne koeficijente.
+
+Napomena o multikolinearnosti: U ovoj eksplorativnoj fazi (EDA) namerno su zadržane sve finansijske promenljive zajedno (marketing_budget_usd, ad_spend_online_usd, ad_spend_offline_usd, total_ad_spend, unspent_budget) kako bismo kvantitativno utvrdili njihovu međusobnu zavisnost. U fazi modelovanja (posebno kod linearne regresije), redundantne kolone biće uklonjene kako bi se sprečio problem multikolinearnosti.
+
+### 5.4.3 Identifikovanje snažnih veza i redundantnih feature-a
+
+```{r}
+get_high_correlations = function(matrix, threshold = 0.75) {
+  cor_df = as.data.frame(as.table(matrix))
+  names(cor_df) = c("Var1", "Var2", "Correlation")
+  cor_df = cor_df %>% 
+    filter(as.character(Var1) < as.character(Var2)) %>% 
+    filter(abs(Correlation) >= threshold) %>%
+    arrange(desc(abs(Correlation)))
+  return(cor_df)
+}
+
+high_corr_pairs = get_high_correlations(spearman_matrix, threshold = 0.75)
+print(head(high_corr_pairs, 10))
+```
+
+Pored tabelarnog prikaza parova sa visokom korelacijom, radi preglednijeg uvida u međusobne zavisnosti prikazujemo i matricu korelacije ključnih numeričkih atributa i ciljne promenljive (`sales_revenue_usd` i `log_revenue`).
+
+```{r, fig.width=11, fig.height=9}
+heatmap_cols = c(
+  "sales_revenue_usd", "log_revenue", "marketing_budget_usd", "log_budget",
+  "ad_spend_online_usd", "ad_spend_offline_usd", "total_ad_spend",
+  "unspent_budget", "online_share", "budget_utilization",
+  "spend_per_rep", "spend_per_promotion", "budget_per_traffic",
+  "num_promotions", "discount_percentage", "conversion_rate",
+  "customer_satisfaction_score", "num_previous_purchases"
+)
+
+cor_mat = cor(train_clean[, heatmap_cols], method = "spearman", use = "complete.obs")
+cor_df = as.data.frame(as.table(cor_mat))
+names(cor_df) = c("Var1", "Var2", "Correlation")
+
+ggplot(cor_df, aes(x = Var1, y = Var2, fill = Correlation)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = sprintf("%.2f", Correlation)), size = 2.6, color = "black") +
+  scale_fill_gradient2(low = "#E74C3C", mid = "white", high = "#2980B9", midpoint = 0, limits = c(-1, 1)) +
+  theme_minimal() +
+  labs(
+    title = "Matrica korelacije (Spearman) ključnih numeričkih atributa (Train set)",
+    x = "",
+    y = "",
+    fill = "Korelacija"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
+    axis.text.y = element_text(size = 8)
+  )
+```
+
+Analizom parova i prikazane matrice korelacije izdvaja se izražena multikolinearnost među finansijskim obeležjima (tamnoplava polja, korelacije 0,96–1,00):
+ 
+- Očekivane potpune korelacije (1,00): Originalne promenljive i njihove log-transformisane verzije (`log_revenue`–`sales_revenue_usd`, `log_budget`–`marketing_budget_usd`, `log_followers`–`social_media_followers`, `log_traffic`–`website_traffic`).
+- Ekstremna redundantnost budžeta: Najjača međusobna povezanost postoji između `ad_spend_online_usd` i `total_ad_spend` (0,99), `marketing_budget_usd`/`log_budget` i `total_ad_spend` (0,98), kao i `ad_spend_offline_usd` i `total_ad_spend` (0,97). Visoku povezanost beleži i neiskorišćeni budžet (`unspent_budget`).
+-Implikacija za modelovanje: Zbog visoke multikolinearnosti, u kasnijoj fazi izgradnje modela (poput linearne regresije) biće neophodno ukloniti redundantne promenljive kako bi se sprečila nestabilnost koeficijenata.
+    
+## 5.5 Kategorijska analiza
+
+U ovom delu analiziramo kako se ciljna promenljiva kreće u zavisnosti od ključnih kategorijskih feature-a: `product_category`, `region`, `sales_channel`, `customer_segment` i `quarter`. Kako bismo izbegli efekat ekstremnih vrednosti koje na originalnoj skali spljeskavaju interkvartilne opsege, za svaku kategoriju prikazujemo boxplot za logaritamski transformisani prihod (`log_revenue`), gde su razlike među grupama znatno preglednije.
+
+### 5.5.1 Prihod po kategorijama proizvoda (`product_category`)
+
+```{r, fig.width=10, fig.height=4.5}
+p_cat_orig = ggplot(train_clean, aes(x = product_category, y = sales_revenue_usd, fill = product_category)) +
+  geom_boxplot(alpha = 0.8, outlier.color = "#C0392B", outlier.size = 1.2) +
+  theme_minimal() +
+  labs(title = "Originalni prihod (USD)", x = "Kategorija proizvoda", y = "Prihod (USD)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        legend.position = "none")
+
+p_cat_log = ggplot(train_clean, aes(x = product_category, y = log_revenue, fill = product_category)) +
+  geom_boxplot(alpha = 0.8, outlier.color = "#C0392B", outlier.size = 1.2) +
+  theme_minimal() +
+  labs(title = "Log-transformisani prihod (log_revenue)", x = "Kategorija proizvoda", y = "log(Prihod)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        legend.position = "none")
+
+gridExtra::grid.arrange(p_cat_orig, p_cat_log, ncol = 2)
+```
+
+Dok na originalnoj skali ekstremni outlier-i vizuelno sabijaju sve kategorije uz donju granicu, prikaz na logaritamskoj skali (log_revenue) jasno otkriva suptilne razlike koje ranije nisu bile vidljive: iako su širine interkvartilnih opsega slične, kategorije Electronics i Home Appliances ostvaruju primetno više medijane prihoda od ostalih, dok Food & Beverage beleži najnižu medijanu (uz Clothing i Cosmetics u sredini).
+
+### 5.5.2 Prihod po regionima prodaje (`region`)
+
+```{r, fig.width=10, fig.height=4.5}
+p_reg_orig = ggplot(train_clean, aes(x = region, y = sales_revenue_usd, fill = region)) +
+  geom_boxplot(alpha = 0.8, outlier.color = "#C0392B", outlier.size = 1.2) +
+  theme_minimal() +
+  labs(title = "Originalni prihod (USD)", x = "Region prodaje", y = "Prihod (USD)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        legend.position = "none")
+
+p_reg_log = ggplot(train_clean, aes(x = region, y = log_revenue, fill = region)) +
+  geom_boxplot(alpha = 0.8, outlier.color = "#C0392B", outlier.size = 1.2) +
+  theme_minimal() +
+  labs(title = "Log-transformisani prihod (log_revenue)", x = "Region prodaje", y = "log(Prihod)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        axis.text.x = element_text(angle = 30, hjust = 1),
+        legend.position = "none")
+
+gridExtra::grid.arrange(p_reg_orig, p_reg_log, ncol = 2)
+```
+
+Dok na originalnoj skali ekstremni outlier-i vizuelno sabijaju sve regione uz donju granicu, na logaritamskoj skali (log_revenue) jasno se vidi da su raspodele prihoda po regionima prodaje veoma slične — medijane (oko 8,4) i širine kvartila su praktično ujednačene na svim tržištima. To ukazuje da sam region verovatno nema snažan samostalan uticaj na visinu pojedinačnog prihoda.
+
+### 5.5.3 Prihod po kanalu prodaje, segmentu kupaca i kvartalu (`sales_channel`, `customer_segment`, `quarter`)
+
+```{r, fig.width=11, fig.height=4.5}
+p_chan = ggplot(train_clean, aes(x = sales_channel, y = log_revenue, fill = sales_channel)) +
+  geom_boxplot(alpha = 0.85, outlier.color = "#C0392B", outlier.size = 1) +
+  theme_minimal() +
+  labs(title = "log_revenue po kanalu prodaje", x = "Kanal prodaje", y = "log(Prihod)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        axis.text.x = element_text(angle = 20, hjust = 1),
+        legend.position = "none")
+
+p_seg = ggplot(train_clean, aes(x = customer_segment, y = log_revenue, fill = customer_segment)) +
+  geom_boxplot(alpha = 0.85, outlier.color = "#C0392B", outlier.size = 1) +
+  theme_minimal() +
+  labs(title = "log_revenue po segmentu kupaca", x = "Segment kupaca", y = "log(Prihod)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        axis.text.x = element_text(angle = 20, hjust = 1),
+        legend.position = "none")
+
+p_qtr = ggplot(train_clean, aes(x = quarter, y = log_revenue, fill = quarter)) +
+  geom_boxplot(alpha = 0.85, outlier.color = "#C0392B", outlier.size = 1) +
+  theme_minimal() +
+  labs(title = "log_revenue po kvartalu", x = "Kvartal", y = "log(Prihod)") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        legend.position = "none")
+
+gridExtra::grid.arrange(p_chan, p_seg, p_qtr, ncol = 3)
+```
+
+Prikazom logaritmovanog prihoda (log_revenue) za dodatne kategorijske prediktore dobijamo znatno jasniji uvid:
+
+Kod sales_channel medijane su relativno ujednačene, uz blagu prednost kanala Wholesale (oko 8,5) u odnosu na Direct Sales (oko 8,2), dok su Online, Retail Store i Social Media u sredini.
+
+Kod customer_segment uočavaju se najizraženije razlike: segmenti Corporate (medijana oko 9,1) i VIP (oko 8,9) ostvaruju znatno više prihode od segmenata Regular (oko 8,3) i New (oko 7,9), što potvrđuje da je segment kupaca veoma snažan prediktor.
+
+Kod quarter jasno se uočava sezonski obrazac sa postepenim rastom od Q1 i kulminacijom u Q4, što potvrđuje da vremenski atributi imaju stvarni prediktivni potencijal za modele.
+
+
+### 5.5.4 Multifaktorska analiza (dve promenljive zajedno vs prihod)
+
+Radi boljeg razumevanja kako dve kategorijske promenljive zajedno učestvuju u prihodima, prikazujemo prosečan prihod za kombinaciju kategorije proizvoda i kanala prodaje, kao i za kombinaciju kvartala i segmenta kupaca.
+
+```{r, fig.width=10, fig.height=4.8}
+multi_cat_channel = train_clean %>%
+  group_by(product_category, sales_channel) %>%
+  summarise(mean_revenue = mean(sales_revenue_usd, na.rm = TRUE), .groups = "drop")
+
+ggplot(multi_cat_channel, aes(x = product_category, y = sales_channel, fill = mean_revenue)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(mean_revenue, 0)), color = "white", size = 3.5, fontface = "bold") +
+  scale_fill_gradient(low = "#3498DB", high = "#1B4F72") +
+  theme_minimal() +
+  labs(
+    title = "Prosečan prihod: Kategorija proizvoda × Kanal prodaje (USD)",
+    x = "Kategorija proizvoda",
+    y = "Kanal prodaje",
+    fill = "Prosečan prihod"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    axis.text.x = element_text(angle = 30, hjust = 1)
+  )
+```
+Na heatmap-u se jasno vidi kombinovani uticaj kategorije proizvoda i kanala prodaje: Electronics donosi najviši prosečan prihod kroz sve kanale (maksimum u Wholesale sa 9.173 USD), a prati je Home Appliances (7.885 USD u Wholesale). Najniži prosečni prihodi su kod Clothing (4.184 USD) i Food & Beverage (4.310 USD) u Direct Sales. Kanal Wholesale dosledno daje najbolje rezultate za svaku kategoriju, dok je Direct Sales najslabiji.
+
+
+```{r, fig.width=10, fig.height=4.8}
+multi_q_seg = train_clean %>%
+  group_by(quarter, customer_segment) %>%
+  summarise(mean_revenue = mean(sales_revenue_usd, na.rm = TRUE), .groups = "drop")
+
+ggplot(multi_q_seg, aes(x = quarter, y = mean_revenue, fill = customer_segment)) +
+  geom_col(position = "dodge", alpha = 0.85, color = "#2C3E50") +
+  theme_minimal() +
+  labs(
+    title = "Prosečan prihod po kvartalima i segmentima kupaca",
+    x = "Kvartal",
+    y = "Prosečan prihod (USD)",
+    fill = "Segment kupaca"
+  ) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+Na grafiku se jasno vidi da je rast prihoda kroz kvartale konzistentan za sve segmente kupaca, sa vrhuncem u četvrtom kvartalu (Q4). Segment Corporate dosledno ostvaruje najviši prosečan prihod (od oko 9.000 USD u Q1 do preko 13.000 USD u Q4), a prati ga VIP (od oko 6.800 USD u Q1 do preko 11.500 USD u Q4). Segmenti Regular i New beleže znatno niže prosečne vrednosti, ali takođe prate isti sezonski trend rasta u Q4.
+
+## 5.6 Vremenska analiza i sezonski obrasci
+
+U ovom delu analiziramo kretanje ostvarenog prihoda kroz vreme (po godinama, kvartalima i mesecima) koristeći već pripremljene vremenske atribute u skupu podataka, kako bismo identifikovali trendove i uticaj Q4 efekta.
+
+### 5.6.1 Agregacija prihoda po godinama
+
+```{r}
+revenue_by_year = train_clean %>%
+  mutate(year = year(as.Date(date))) %>%  
+  group_by(year) %>%
+  summarise(
+    total_revenue = sum(sales_revenue_usd, na.rm = TRUE),
+    mean_revenue = mean(sales_revenue_usd, na.rm = TRUE),
+    n_transactions = n()
+  )
+
+ggplot(revenue_by_year, aes(x = factor(year), y = total_revenue, fill = factor(year))) +
+  geom_col(alpha = 0.85, color = "#2C3E50", show.legend = FALSE) +
+  geom_text(aes(label = paste0(round(total_revenue / 1e6, 1), "M")), vjust = -0.4, size = 3.5, fontface = "bold") +
+  scale_y_continuous(labels = label_number(scale = 1e-6, suffix = "M"), expand = expansion(mult = c(0, 0.12))) +
+  theme_minimal() +
+  labs(
+    title = "Ukupan prihod po godinama (Train set)",
+    x = "Godina",
+    y = "Ukupan prihod (u milionima USD)"
+  ) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11))
+```
+Poslovanje je izuzetno stabilno od 2020. do 2023. godine, uz ujednačen ukupan prihod u trening skupu koji se kreće između 70,0M USD (2021) i 72,2M USD (2023).
+
+### 5.6.2 Agregacija prihoda po kvartalima
+
+```{r}
+revenue_by_quarter = train_clean %>%
+  mutate(quarter = quarter(as.Date(date))) %>%  
+  group_by(quarter) %>%
+  summarise(
+    total_revenue = sum(sales_revenue_usd, na.rm = TRUE),
+    mean_revenue = mean(sales_revenue_usd, na.rm = TRUE),
+    n_transactions = n()
+  )
+
+ggplot(revenue_by_quarter, aes(x = paste0("Q", quarter), y = total_revenue, fill = factor(quarter))) +
+  geom_col(alpha = 0.85, color = "#2C3E50", show.legend = FALSE) +
+  geom_text(aes(label = paste0(round(total_revenue / 1e6, 1), "M")), vjust = -0.4, size = 3.5, fontface = "bold") +
+  scale_y_continuous(labels = label_number(scale = 1e-6, suffix = "M"), expand = expansion(mult = c(0, 0.12))) +
+  theme_minimal() +
+  labs(
+    title = "Ukupan prihod po kvartalima (Train set)",
+    x = "Kvartal",
+    y = "Ukupan prihod (u milionima USD)"
+  ) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11))
+```
+
+Prihodi postepeno rastu kroz kvartale — od 56,2 miliona USD u Q1 do maksimuma od 91,7 miliona USD u četvrtom kvartalu (Q4), čime se jasno potvrđuje snažan sezonski uticaj kraja godine.
+
+### 5.6.3 Agregacija prihoda po mesecima
+
+```{r}
+revenue_by_month = train_clean %>%
+  mutate(month = month(as.Date(date))) %>%
+  group_by(month) %>%
+  summarise(
+    total_revenue = sum(sales_revenue_usd, na.rm = TRUE),
+    mean_revenue = mean(sales_revenue_usd, na.rm = TRUE),
+    n_transactions = n()
+  )
+
+ggplot(revenue_by_month, aes(x = factor(month), y = total_revenue, fill = month >= 10)) +
+  geom_col(alpha = 0.85, color = "#2C3E50") +
+  scale_x_discrete(labels = c("Jan", "Feb", "Mar", "Apr", "Maj", "Jun", 
+                              "Jul", "Avg", "Sep", "Okt", "Nov", "Dec")) +
+  scale_fill_manual(values = c("#3498DB", "#C0392B"), guide = "none") +
+  scale_y_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
+  theme_minimal() +
+  labs(
+    title = "Ukupan prihod po mesecima (istaknut Q4 efekat)",
+    x = "Mesec",
+    y = "Ukupan prihod (u milionima USD)"
+  ) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11))
+```
+
+Promet je relativno ujednačen u prvoj polovini godine (17,4–22,1 milion USD mesečno) i blago raste tokom leta (23,5–24,3 miliona USD), dok u četvrtom kvartalu (crveni stubići: oktobar, novembar i decembar) naglo skače preko 30 miliona USD mesečno (sa 31,5 miliona USD u oktobru).
+
+### 5.6.4 Vizuelizacija sezonskih obrazaca i istraživanje Q4 efekta
+
+```{r}
+revenue_by_year_month = train_clean %>%
+  mutate(
+    year = factor(year(as.Date(date))),
+    month = month(as.Date(date))
+  ) %>%
+  group_by(year, month) %>%
+  summarise(total_revenue = sum(sales_revenue_usd, na.rm = TRUE), .groups = "drop")
+
+ggplot(revenue_by_year_month, aes(x = factor(month), y = total_revenue, color = year, group = year)) +
+  geom_line(linewidth = 1.1, alpha = 0.9) +
+  geom_point(size = 2) +
+  scale_x_discrete(labels = c("Jan", "Feb", "Mar", "Apr", "Maj", "Jun",
+                              "Jul", "Avg", "Sep", "Okt", "Nov", "Dec")) +
+  scale_y_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
+  theme_minimal() +
+  labs(
+    title = "Sezonski obrasci po godinama: Ukupan prihod po mesecima (2020–2023)",
+    x = "Mesec",
+    y = "Ukupan prihod (u milionima USD)",
+    color = "Godina"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 11),
+    axis.text.x = element_text(angle = 0, hjust = 0.5)
+  )
+```
+Prikazom mesečnog prihoda posebno za svaku godinu (2020–2023) jasno se vidi da se sve četiri linije gotovo u potpunosti preklapaju i prate identičan obrazac sa naglim rastom u četvrtom kvartalu (Q4). Ovakva izuzetna ujednačenost i pravilnost iz godine u godinu ukazuju na sintetičku prirodu podataka, što predstavlja jedno od metodoloških ograničenja pri interpretaciji u realnom poslovnom okruženju.
+
+# 6 Feature Selection
+
+## 6.1 Multikolinearnost 
+
+U ovom poglavlju prelazimo na analizu multikolinearnosti i definisanje optimalnog skupa feature-a. Primenom faktora inflacije varijanse (VIF - Variance Inflation Factor) identifikujemo redundantne promenljive koje mogu da naruše stabilnost i interpretabilnost naših regresionih modela.
+
+### 6.1.1 Izračunavanje VIF vrednosti
+
+```{r}
+vif_model = lm(log_revenue ~log_budget+ total_ad_spend+spend_per_rep+spend_per_promotion+estimated_conversions+
+                 num_promotions + discount_percentage + num_sales_representatives + 
+                 customer_age + customer_satisfaction_score + competitor_price_index + 
+                 website_traffic + conversion_rate + email_open_rate + 
+                 social_media_followers + days_since_last_purchase + num_previous_purchases + 
+                 online_share + budget_utilization + purchase_frequency + 
+                 region + product_category +quarter + customer_segment + sales_channel, 
+               data = train_clean)
+
+# Računanje VIF-a (koristimo generalizovani VIF - GVIF koji ispravno tretira i kategorijske promenljive sa više nivoa)
+vif_values = vif(vif_model)
+print("--- GVIF vrednosti za sve feature-e  ---")
+print(round(vif_values, 2))
+```
+Analizom dobijenih GVIF vrednosti uočavamo da sve promenljive imaju vrednosti daleko ispod praga od 5 (najviše su estimated_conversions sa 3,60, website_traffic sa 3,44 i total_ad_spend sa 3,42). Ostale promenljive (uključujući log_budget sa GVIF = 1,85 i sve kategorijske promenljive sa vrednostima 1,00) takođe nemaju problem sa kolinearnošću, čime je multikolinearnost svedena na prihvatljiv nivo za stabilno procenjivanje modela.
+
+
+
+```{r}
+gvif_column = vif_values[, "GVIF"]
+selected_features = names(gvif_column[gvif_column <5])
+print("Konačna lista stabilnih feature-a:")
+print(selected_features)
+```
+
+Nakon provere zadržali smo sve  feature koji imaju prag manji od 5  
+
+
+## 6.2 Statistička selekcija feature-a
+
+Nakon rešavanja problema multikolinearnosti, prelazimo na statističku selekciju feature-a kako bismo kvantifikovali linearne i nelinearne veze sa ciljnom promenljivom (log_revenue), izdvojili najuticajnije prediktore i eliminisali slabe ili irelevantne atribute koji ne doprinose prediktivnoj moći modela.
+
+## 6.2.1 Rangiranje numeričkih feature-a po Spearman-ovoj korelaciji
+
+```{r}
+numeric_features = selected_features[sapply(train_clean[selected_features], is.numeric)]
+
+
+spearman_corrs = sapply(numeric_features, function(feat) {
+  
+  if(sd(train_clean[[feat]], na.rm = TRUE) == 0) {
+    return(NA)
+  }
+  cor(train_clean[[feat]], train_clean$log_revenue, method = "spearman", use = "complete.obs")
+})
+
+
+spearman_ranking = data.frame(
+  Feature = names(spearman_corrs),
+  Spearman_Rho = round(spearman_corrs, 4),
+  Abs_Correlation = round(abs(spearman_corrs), 4)
+)
+
+spearman_ranking = na.omit(spearman_ranking)
+
+
+spearman_ranking = spearman_ranking[order(-spearman_ranking$Abs_Correlation), ]
+rownames(spearman_ranking) = NULL
+
+print(spearman_ranking)
+```
+
+Analizom dobijenih vrednosti Spearman-ove korelacije uočavamo da vodeća mesta zauzimaju budžetski prediktori poput log_budget,total_ad_spend,spend_per_rep  i spend_per_promotion. Sa druge strane, ostale numeričke promenljive (uključujući num_previous_purchases i conversion_rate) pokazuju znatno slabiju ili gotovo zanemarljivu pojedinačnu povezanost sa ciljnom promenljivom.
+
+### 6.2.2 Rangiranje kategorijskih feature-a po veličini efekta
+
+```{r}
+
+categorical_features = selected_features[sapply(train_clean[selected_features], function(x) is.factor(x) || is.character(x))]
+
+calculate_eta_sq = function(feat, target, data) {
+  aov_model = aov(data[[target]] ~ as.factor(data[[feat]]))
+  summary_aov = summary(aov_model)[[1]]
+  ss_effect = summary_aov["Sum Sq"][1, 1]
+  ss_total = sum(summary_aov["Sum Sq"])
+  return(ss_effect / ss_total)
+}
+
+effect_sizes = sapply(categorical_features, function(feat) {
+  calculate_eta_sq(feat, "log_revenue", train_clean)
+})
+
+categorical_ranking = data.frame(
+  Feature = names(effect_sizes),
+  Eta_Squared = as.numeric(round(effect_sizes, 4))
+)
+
+categorical_ranking = categorical_ranking[order(-categorical_ranking$Eta_Squared), ]
+
+knitr::kable(categorical_ranking, row.names = FALSE)
+```
+
+Analizom možemo da vidimo da kategorijske promenljive poput customer_segment i product_category snažno utiču na varijaciju prihoda. Sa druge strane, promenljiva region pokazuje zanemarljiv uticaj (blizu nule), što ukazuje na to da ne doprinosi prediktivnoj moći modela.
+
+### 6.2.3 Identifikovanje slabih prediktora
+
+Izdvajamo slabe numeričke i kategorijske prediktore koji ne nose značajnu informaciju za model.
+
+```{r}
+weak_numeric = spearman_ranking$Feature[spearman_ranking$Abs_Correlation < 0.05]
+
+print("Identifikovani slabi numerički prediktori:")
+print(weak_numeric)
+
+```
+
+```{r}
+
+weak_categorical = categorical_ranking$Feature[categorical_ranking$Eta_Squared < 0.01]
+print("Identifikovani slabi kategorijski prediktori:")
+print(weak_categorical)
+
+```
+
+```{r}
+final_features = setdiff(selected_features, c(weak_numeric, weak_categorical))
+print("Konačna lista feature-a nakon statističke selekcije:")
+print(final_features)
+```
+
+Primenom definisanih statističkih pragova uspešno smo izdvojili atribute čija je prediktivna snaga zanemarljiva. Njihovim uklanjanjem iz skupa selected_features dobijamo konačnu listu (final_features) koja sadrži isključivo relevantne promenljive sa dokazanim linearnim ili grupnim uticajem, čime smanjujemo šum u podacima i sprečavamo rizik od overfitting-a.
+
+### 6.2.4 Poređenje modela: Full vs. Selected Feature Set
+
+Kako bismo opravdali redukciju feature-a i dokazali da odbacivanje slabih i redundantnih prediktora nije narušilo kvalitet modela, uporedićemo performanse linearnog modela sa svim obeležjima (Full Model) i modela sa konačno izabranim skupom feature-a (Selected Model)
+
+```{r}
+exclude_cols = c("log_revenue", "sales_revenue_usd", "id", "date")
+full_predictors = setdiff(names(train_clean), exclude_cols)
+
+
+formula_full = as.formula(paste("log_revenue ~", paste(full_predictors, collapse = " + ")))
+model_full = lm(formula_full, data = train_clean)
+
+formula_selected = as.formula(paste("log_revenue ~", paste(final_features, collapse = " + ")))
+model_selected = lm(formula_selected, data = train_clean)
+
+
+comparison_summary = data.frame(
+  Model = c("Full Model (Svi opravdani feature-i)", "Selected Model (Redukovan skup)"),
+  Number_of_Predictors = c(length(full_predictors), length(final_features)),
+  Adjusted_R2 = c(summary(model_full)$adj.r.squared, summary(model_selected)$adj.r.squared),
+  AIC = c(AIC(model_full), AIC(model_selected))
+)
+print(comparison_summary)
+```
+
+Poređenje modela ukazuje na izuzetan kompromis: Full Model sa 46 feature-a postiže R^2_adj = 0.9438, ali je opterećen multikolinearnošću i velikom kompleksnošću. Sa druge strane, Selected Model sa svega 13 feature-a dostiže R^2_adj = 0.9361 (objašnjava preko 93,6% varijanse). Minimalan pad od svega 0,77% predstavlja zanemarljivu cenu za drastično smanjenje kompleksnosti, eliminaciju multikolinearnosti i dobijanje stabilnog i interpretabilnog modela.
+
+#### 6.2.4.1 Evaluacija generalizacije na izdvojenom test skupu (bez curenja podataka)
+
+Kako bismo proverili sposobnost generalizacije `Full` i `Selected` modela bez narušavanja metodološke ispravnosti, test skup (`test_dataset`) priprema se isključivo primenom pravila i parametara definisanih na trening skupu (`train_clean`) — vrednosti za imputaciju (medijana i mod), referentni datum za `days_since_start` i nivoi faktora preuzeti su samo sa trening skupa. Test skup se koristi isključivo za predviđanje (`predict()`) i procenu greške, dok su sve odluke o izboru prediktora donete isključivo nad `train_clean`.
+
+```{r}
+# 1. Kopija sirovog test skupa
+test_clean = test_dataset
+
+# 2. Imputacija NA vrednosti isključivo statistikama iz train_clean (bez curenja podataka)
+for (col in intersect(names(train_clean), names(test_clean))) {
+  if (any(is.na(test_clean[[col]]))) {
+    if (is.numeric(train_clean[[col]])) {
+      test_clean[[col]][is.na(test_clean[[col]])] = median(train_clean[[col]], na.rm = TRUE)
+    } else {
+      mode_val = names(sort(table(train_clean[[col]]), decreasing = TRUE))[1]
+      test_clean[[col]][is.na(test_clean[[col]])] = mode_val
+    }
+  }
+}
+
+# 3. Feature Engineering na test_clean (identične formule kao u Fazi 4)
+# 4.1 Finansijski i marketinški pokazatelji
+test_clean$total_ad_spend = test_clean$ad_spend_online_usd + test_clean$ad_spend_offline_usd
+test_clean$online_share = ifelse(test_clean$total_ad_spend > 0, test_clean$ad_spend_online_usd / test_clean$total_ad_spend, 0)
+test_clean$budget_utilization = ifelse(test_clean$marketing_budget_usd > 0, test_clean$total_ad_spend / test_clean$marketing_budget_usd, 0)
+test_clean$unspent_budget = test_clean$marketing_budget_usd - test_clean$total_ad_spend
+test_clean$spend_per_rep = test_clean$total_ad_spend / test_clean$num_sales_representatives
+test_clean$spend_per_promotion = ifelse(test_clean$num_promotions > 0, test_clean$total_ad_spend / test_clean$num_promotions, test_clean$total_ad_spend)
+test_clean$budget_per_traffic = test_clean$marketing_budget_usd / test_clean$website_traffic
+
+# 4.2 Logaritamske transformacije
+test_clean$log_budget = log(test_clean$marketing_budget_usd)
+test_clean$log_traffic = log(test_clean$website_traffic)
+test_clean$log_followers = log(test_clean$social_media_followers + 1)
+
+# Ciljna promenljiva
+test_clean$log_revenue = log(test_clean$sales_revenue_usd)
+
+# 4.3 Vremenske karakteristike
+test_clean$date = as.Date(test_clean$date)
+test_clean$month = format(test_clean$date, "%m")
+test_clean$quarter = quarters(test_clean$date)
+test_clean$day_of_week = weekdays(test_clean$date)
+test_clean$is_weekend = ifelse(test_clean$day_of_week %in% c("Saturday", "Sunday"), 1, 0)
+test_clean$is_year_end = ifelse(format(test_clean$date, "%m") == "12", 1, 0)
+test_clean$days_since_start = as.numeric(test_clean$date - min(as.Date(train_clean$date), na.rm = TRUE))
+test_clean$season = dplyr::case_when(
+  test_clean$month %in% c("12", "01", "02") ~ "Zima",
+  test_clean$month %in% c("03", "04", "05") ~ "Proleće",
+  test_clean$month %in% c("06", "07", "08") ~ "Leto",
+  test_clean$month %in% c("09", "10", "11") ~ "Jesen",
+  TRUE ~ "Nepoznato"
+)
+
+# 4.4 Karakteristike kupaca
+test_clean$purchase_frequency = ifelse(
+  !is.na(test_clean$days_since_last_purchase) & test_clean$days_since_last_purchase > 0,
+  test_clean$num_previous_purchases / test_clean$days_since_last_purchase,
+  test_clean$num_previous_purchases
+)
+test_clean$is_returning = ifelse(test_clean$customer_segment == "Regular" | test_clean$num_previous_purchases > 1, 1, 0)
+test_clean$customer_age_group = cut(
+  test_clean$customer_age,
+  breaks = c(0, 25, 40, 60, 100),
+  labels = c("Mladi (do 25)", "Srednje doba (26-40)", "Stariji (41-60)", "Veterani (60+)"),
+  include.lowest = TRUE
+)
+
+# 4.5 Tržišne i digitalne karakteristike
+test_clean$price_advantage = ifelse(!is.na(test_clean$competitor_price_index), (1 - test_clean$competitor_price_index) * 100, NA)
+test_clean$effective_discount = test_clean$discount_percentage * test_clean$num_promotions
+test_clean$estimated_conversions = test_clean$website_traffic * test_clean$conversion_rate
+test_clean$traffic_per_follower = test_clean$website_traffic / (test_clean$social_media_followers + 1)
+
+# 4.6 Interakcije feature-a
+test_clean$segment_product = as.factor(paste(test_clean$customer_segment, test_clean$product_category, sep = "_"))
+test_clean$season_product = as.factor(paste(test_clean$season, test_clean$product_category, sep = "_"))
+test_clean$channel_segment = as.factor(paste(test_clean$sales_channel, test_clean$customer_segment, sep = "_"))
+
+# 4. Usklađivanje nivoa faktora sa train_clean (sprečava greške u predict())
+for (col in intersect(names(train_clean), names(test_clean))) {
+  if (is.factor(train_clean[[col]])) {
+    test_clean[[col]] = factor(test_clean[[col]], levels = levels(train_clean[[col]]))
+  }
+}
+
+# 5. Evaluacija Full vs. Selected modela na izdvojenom test skupu
+full_test_preds = predict(model_full, newdata = test_clean)
+sel_test_preds  = predict(model_selected, newdata = test_clean)
+
+y_test = test_clean$log_revenue
+
+calc_metrics = function(actual, pred) {
+  rmse = sqrt(mean((actual - pred)^2, na.rm = TRUE))
+  mae  = mean(abs(actual - pred), na.rm = TRUE)
+  r2   = 1 - sum((actual - pred)^2, na.rm = TRUE) / sum((actual - mean(actual, na.rm = TRUE))^2, na.rm = TRUE)
+  return(c(Test_R2 = r2, Test_RMSE = rmse, Test_MAE = mae))
+}
+
+m_full = calc_metrics(y_test, full_test_preds)
+m_sel  = calc_metrics(y_test, sel_test_preds)
+
+test_comparison_summary = data.frame(
+  Model = c("Full Model (46 feature-a)", "Selected Model (13 feature-a)"),
+  Test_R2 = round(c(m_full["Test_R2"], m_sel["Test_R2"]), 4),
+  Test_RMSE = round(c(m_full["Test_RMSE"], m_sel["Test_RMSE"]), 4),
+  Test_MAE = round(c(m_full["Test_MAE"], m_sel["Test_MAE"]), 4)
+)
+
+print(test_comparison_summary)
+```
+Evaluacija na izdvojenom test skupu (test_clean, pripremljenom isključivo na osnovu pravila i parametara iz trening skupa) u potpunosti potvrđuje stabilnost i odličnu sposobnost generalizacije oba modela. Full Model (46 feature-a) postiže Test R^2 = 0.9441 , RMSE = 0.1642, MAE = 0.1254), dok Selected Model (13 feature-a) postiže Test R^2 = 0.9365 (RMSE = 0.1750, MAE = 0.1341). Vrednosti na test skupu se u potpunosti poklapaju sa performansama na trening skupu (R^2_adj = 0.9438 naspram 0.9361), što dokazuje odsustvo preprilagođavanja (overfitting). Minimalna razlika u R^2 od svega 0.0076 (0,76%) i razlika u RMSE od 0.0108 na log-skali potvrđuju da je redukovani skup od 13 prediktora optimalan kompromis između tačnosti, stabilnosti i interpretabilnosti modela.
+
+
+
+### 6.2.5: Log-transformacija asimetričnih prediktora (total_ad_spend, spend_per_rep, spend_per_promotion)
+
+
+```{r}
+train_clean$log_total_ad_spend = log(train_clean$total_ad_spend + 1)
+train_clean$log_spend_per_rep = log(train_clean$spend_per_rep + 1)
+train_clean$log_spend_per_promotion = log(train_clean$spend_per_promotion + 1)
+
+final_features_log = final_features
+final_features_log[final_features_log == "total_ad_spend"] = "log_total_ad_spend"
+final_features_log[final_features_log == "spend_per_rep"] = "log_spend_per_rep"
+final_features_log[final_features_log == "spend_per_promotion"] = "log_spend_per_promotion"
+
+formula_selected_log = as.formula(paste("log_revenue ~", paste(final_features_log, collapse = " + ")))
+model_selected_log = lm(formula_selected_log, data = train_clean)
+
+log_comparison = data.frame(
+  Model = c("Selected Model (originalni prediktori)", "Selected Model (log-transformisani prediktori)"),
+  Adjusted_R2 = c(summary(model_selected)$adj.r.squared, summary(model_selected_log)$adj.r.squared),
+  AIC = c(AIC(model_selected), AIC(model_selected_log)),
+  RMSE_log = c(sqrt(mean(residuals(model_selected)^2)), sqrt(mean(residuals(model_selected_log)^2)))
+)
+
+print(log_comparison)
+train_clean$log_total_ad_spend = NULL
+train_clean$log_spend_per_rep = NULL
+train_clean$log_spend_per_promotion = NULL
+```
+
+Poređenje linearnog modela pre i posle logaritamske transformacije preostalih asimetričnih prediktora (total_ad_spend, spend_per_rep, spend_per_promotion) pokazuje jasan rezultat: model sa originalnim prediktorima ostvaruje značajno bolje performanse R^2_adj = 0,9361, AIC = -29.387,92, RMSE = 0,1781$ u odnosu na model sa log-transformisanim verzijama R^2_adj = 0,9004, AIC = -8.089,82, RMSE = 0,2223. Razlog je što se u modelu već nalazi log_budget (koji pokriva logaritamsku vezu sa ulaganjima), pa originalni pokazatelji potrošnje bolje hvataju preostalu nelinearnost. Stoga se u daljem modelovanju zadržavaju originalne vrednosti ovih prediktora u skupu final_features.
+
+
+
+## 6.3 Model-based selekcija feature-a
+
+Nakon statističkog filtriranja, primenjujemo napredne pristupe zasnovane na mašinskom učenju kako bismo dodatno potvrdili značaj feature-a i eliminisali preostali šum. Koristimo Random Forest (za procenu nelinearne važnosti promenljivih preko smanjenja srednje kvadratne greške) i Lasso regularizaciju (L1 penalizaciju koja automatski redukuje koeficijente slabih prediktora na nulu).
+
+### 6.3.1 Random Forest -- Rangiranje važnosti feature-a
+
+```{r}
+set.seed(123)
+
+rf_model = randomForest(log_revenue ~ ., 
+                        data = train_clean[, c(final_features, "log_revenue")], 
+                        ntree = 150,
+                        importance = TRUE)
+
+rf_imp = importance(rf_model, type = 1)
+rf_ranking = data.frame(
+  Feature = rownames(rf_imp),
+  Importance = round(rf_imp[, 1], 4)
+)
+
+rf_ranking = rf_ranking[order(-rf_ranking$Importance), ]
+rownames(rf_ranking) = NULL
+
+
+print(head(rf_ranking, 10))
+```
+
+Random Forest analiza pokazuje koji feature-i imaju najveću prediktivnu moć pri obradi složenih, nelinearnih interakcija. Vodeće pozicije ubedljivo zauzimaju kategorijski atributi, pri čemu se posebno ističu segment kupaca (customer_segment, 317.62), kvartal (quarter, 199.06), kategorija proizvoda (product_category, 126.07) i kanal prodaje (sales_channel, 59.80). Među numeričkim prediktorima, najveći nelinearni doprinos pokazuju zadovoljstvo kupaca (customer_satisfaction_score, 46.96), istorija kupovina (num_previous_purchases, 46.82), stopa konverzije (conversion_rate, 42.31) i učestalost kupovine (purchase_frequency, 27.30), dok budžetski feature-i (log_budget i total_ad_spend) dodatno stabilizuju model među prvih 10 prediktora.
+
+# 6.3.2 Lasso regularizacija (L1 penalizacija)
+
+```{r}
+x_mat = model.matrix(log_revenue ~ ., data = train_clean[, c(final_features, "log_revenue")])[, -1]
+y_vec = train_clean$log_revenue
+
+
+set.seed(42)
+cv_lasso = cv.glmnet(x_mat, y_vec, alpha = 1, nfolds = 5)
+best_lambda = cv_lasso$lambda.min
+
+
+lasso_model = glmnet(x_mat, y_vec, alpha = 1, lambda = best_lambda)
+lasso_coefs = coef(lasso_model)
+
+
+lasso_selected_dummies = rownames(lasso_coefs)[lasso_coefs[, 1] != 0]
+lasso_selected_dummies = setdiff(lasso_selected_dummies, "(Intercept)")
+
+print(paste("Broj selektovanih feature-a nakon Lasso regularizacije je :",length(lasso_selected_dummies)))
+
+```
+Lasso regularizacija je zadržala svih 23 dummy prediktora (nijedan koeficijent nije sveden na nulu), što potvrđuje da su svi izabrani feature-i značajni.
+
+# 6.3.3 Poređenje selektovanih feature-a i kreiranje konačne liste
+
+U cilju postizanja maksimalne robusnosti, uporedićemo feature dobijeni statističkim metodama, Random Forest-om i Lasso regularizacijom, te formirati konačni skup feature-a za finalno modelovanje.
+
+```{r}
+rf_top_features = rf_ranking$Feature[rf_ranking$Importance > 10]
+
+lasso_original_features = unique(sapply(lasso_selected_dummies, function(col) {
+  matched = final_features[sapply(final_features, function(f) grepl(f, col))]
+  if(length(matched) > 0) return(matched[1]) else return(col)
+}))
+
+
+final_model_features = intersect(intersect(final_features, rf_top_features), lasso_original_features)
+
+
+if(length(final_model_features) == 0) {
+  final_model_features = intersect(final_features, rf_top_features)
+}
+
+print("Konačna lista feature-a za mašinsko učenje (Final Feature List):")
+print(final_model_features)
+print(paste("Ukupan broj feature-a u konačnom skupu:", length(final_model_features)))
+```
+
+
+Kombinovanjem statističkih metoda, Random Forest-a i Lasso regularizacije formiran je optimalan skup od 13 feature-a (9 numeričkih i 4 kategorijska). Ovim višeslojnim pristupom eliminisan je šum i višak dimenzionalnosti, čime su podaci u potpunosti pripremljeni za stabilno treniranje modela mašinskog učenja.
+
+
+# 7 Machine learning
+
+## 7.1 Priprema skupa podataka za modelovanje
+
+Za trening modela koristimo konačno izabrane prediktore iz prethodnog koraka (final_model_features), pridružujući im ciljnu promenljivu log_revenue, kao i originalnu sales_revenue_usd radi kasnijeg poređenja metrika.
+
+
+```{r}
+train_set = train_clean[, c(final_model_features, "log_revenue", "sales_revenue_usd")]
+test_set  = test_clean[, c(final_model_features, "log_revenue", "sales_revenue_usd")]
+
+print(paste("Ukupan broj feature-a pripremljenih za modelovanje:", length(final_model_features)))
+print(paste("Dimenzije trening matrice:", nrow(train_set), "redova i", ncol(train_set), "kolona"))
+print(paste("Dimenzije test matrice:", nrow(test_set), "redova i", ncol(test_set), "kolona"))
+```
+
+
+## 7.2 Prevencija curenja podataka (Data Leakage Prevention)
+
+Radi potpune prevencije curenja podataka (data leakage), podela skupa podataka na trening (80%) i test (20%) izvršena je na samom početku analize. Imputacija nedostajućih vrednosti, inženjering obeležja, analiza multikolinearnosti (VIF), statistička i model-based selekcija prediktora, kao i treniranje i podešavanje hiperparametara svih modela mašinskog učenja, sprovedeni su isključivo na trening skupu (train_clean). Izdvojeni test skup (test_dataset) ostao je u potpunosti izolovan tokom celokupnog procesa i biće iskorišćen tek u fazi finalne evaluacije modela, uz primenu istih pravila predobrade i transformacija definisanih na trening skupu.
+
+## 7.3 Preprocessing Pipeline - preprocesiranje podataka
+
+
+U ovom poglavlju definisaćemo preprocesiranje podataka  koji obuhvata  kodiranje kategoričkih promenljivih, numeričku normalizaciju i strogu kontrolu transformacija kako bi se sprečilo curenje podataka (data leakage).
+
+### 7.3.1 Definisanje pravila predobrade
+
+Da bismo osigurali ispravnost modelovanja, poštujemo zlatno pravilo mašinskog učenja: svi parametri transformacije (srednje vrednosti, standardne devijacije, nivoi faktora i medijane) računaju se isključivo na trening setu (train_set), a zatim se preslikavaju na test set (test_set).
+
+```{r}
+numeric_features = names(train_set)[sapply(train_set, is.numeric)]
+numeric_features = setdiff(numeric_features, c("log_revenue", "sales_revenue_usd"))
+
+categorical_features = names(train_set)[sapply(train_set, function(x) is.factor(x) || is.character(x))]
+
+print(paste("Broj numeričkih prediktora za obradu:", length(numeric_features)))
+print(paste("Broj kategorijskih prediktora za kodiranje:", length(categorical_features)))
+
+```
+### 7.3.2 Dummy (factor) kodiranje kategorijskih promenljivih
+
+Kategorijske promenljive transformišemo u set factor kolona. Kako se struktura kategorija ne bi razlikovala između setova, nivoi faktora se fiksiraju na osnovu trening skupa.
+
+```{r}
+for(col in categorical_features) {
+  train_set[[col]] = as.factor(train_set[[col]])
+  test_set[[col]]  = factor(test_set[[col]], levels = levels(train_set[[col]]))
+}
+
+```
+
+### 7.3.3 Numerička normalizacija
+
+
+Za numeričke prediktore primenjujemo standardizaciju (z-score normalizaciju: oduzimanje srednje vrednosti trening seta i deljenje sa standardnom devijacijom trening seta).
+
+```{r}
+
+# Izračunavanje srednje vrednosti i standardne devijacije ISKLJUČIVO na trening setu
+
+train_means = sapply(train_set[, numeric_features, drop=FALSE], mean, na.rm = TRUE)
+train_sds   = sapply(train_set[, numeric_features, drop=FALSE], sd, na.rm = TRUE)
+
+# Funkcija za primenu skaliranja
+scale_features = function(df, features, means, sds) {
+  df_scaled = df
+  for(col in features) {
+    if(sds[col] > 0) {
+      df_scaled[[col]] = (df[[col]] - means[col]) / sds[col]
+    }
+  }
+  return(df_scaled)
+}
+
+train_set_processed = scale_features(train_set, numeric_features, train_means, train_sds)
+test_set_processed  = scale_features(test_set, numeric_features, train_means, train_sds)
+
+keep_cols = c(final_model_features, "log_revenue", "sales_revenue_usd")
+train_set_processed = train_set_processed[, keep_cols]
+test_set_processed  = test_set_processed[, keep_cols]
+```
+
+### 7.3.4 Završna verifikacija procesa predobrade
+
+```{r}
+print(paste("Dimenzije obrađenog trening seta:", nrow(train_set_processed), "redova,", ncol(train_set_processed), "kolona"))
+print(paste("Dimenzije obrađenog test seta:", nrow(test_set_processed), "redova,", ncol(test_set_processed), "kolona"))
+print("Preprocessing Pipeline je uspešno završen spreman za treniranje modela.")
+```
+## 7.4 Cross-validation - Unakrsna validacija 
+
+U ovom poglavlju definišemo proceduru unakrsne validacije (cross-validation) radi pouzdane procene performansi modela i zaštite od prevelikog prilagođavanja (overfitting).
+
+
+### 7.4.1 Definisanje 5-fold unakrsne validacije i metrika
+
+Skup podataka za trening se deli na 5 jednakih delova (foldova), gde se u svakoj iteraciji 4 dela koriste za treniranje, a preostali 1. deo za validaciju modela. Postupak se ponavlja 5 puta tako da svaki fold jednom služi kao validacioni skup.
+
+```{r}
+# Konfiguracija 5-fold CV kontrole
+train_control = trainControl(
+  method = "cv",
+  number = 5,
+  savePredictions = "final",
+  verboseIter = FALSE
+)
+```
+
+### 7.4.2 Evidentiranje prosečnih vrednosti i standardne devijacije metrika
+
+Tokom procesa unakrsne validacije, performanse se prate kroz više iteracija kako bi se zabeležila srednja vrednost (mean) i standardna devijacija (SD) za svaku izabranu metriku, što daje uvid u stabilnost modela.
+
+```{r}
+cv_summary_table =data.frame(
+  Parametar = c("Metod validacije", "Broj foldova (K)", "Evaluacione metrike", "Praćenje rezultata", "Čuvanje predikcija"),
+  Vrednost = c("Cross-Validation (cv)", "5", "RMSE, MAE, R-squared", "Mean i Standardna devijacija (SD)", "final")
+)
+
+knitr::kable(cv_summary_table, caption = "Konfigurisani parametri i metrike unakrsne validacije")
+```
+Ova tabela pregledno prikazuje konfigurisane parametre unakrsne validacije, navodeći primenjene evaluacione metrike (RMSE, MAE, R^2) i način praćenja stabilnosti modela kroz srednje vrednosti i standardne devijacije duž svih 5 foldova.
+
+
+## 7.5 Baseline model (Referentni model)
+
+Pre izgradnje naprednih modela mašinskog učenja, neophodno je formirati referentni (baseline) model koji služi kao donji prag uspešnosti i polazna tačka za poređenje.
+
+
+### 7.5.1 Predikcija srednje vrednosti (Mean prediction)
+
+Kao referencu koristimo prostu predikciju srednje vrednosti ciljne promenljive (log_revenue) izračunatu na trening setu, koja se primenjuje na sve instance u test setu.
+
+```{r}
+baseline_mean_val = mean(train_set$log_revenue, na.rm = TRUE)
+
+# Kreiranje vektora predikcija za test set (konstantna vrednost proseka)
+baseline_preds = rep(baseline_mean_val, nrow(test_set_processed))
+actuals = test_set_processed$log_revenue
+
+print(paste("Izračunata bazna srednja vrednost za predikciju:", round(baseline_mean_val, 4)))
+
+```
+### 7.5.2 Izračunavanje MAE 
+Izračunavamo srednju apsolutnu grešku referentnog modela nad test setom kao meru prosečnog odstupanja apsolutnih vrednosti.
+
+```{r}
+baseline_mae = mean(abs(actuals - baseline_preds))
+print(paste("Baseline MAE:", round(baseline_mae, 4)))
+```
+### 7.5.3 Izračunavanje RMSE
+
+Izračunavamo koren srednje kvadratne greške, čime dajemo veći značaj većim odstupanjima u predikciji.
+
+```{r}
+baseline_rmse = sqrt(mean((actuals - baseline_preds)^2))
+print(paste("Baseline RMSE:", round(baseline_rmse, 4)))
+```
+
+### 7.5.4 Izračunavanje R-squared R^2
+
+Izračunavamo koeficijent determinacije koji za prost prosek na test setu tipično ima vrednost blisku nuli ili negativnu, pošto model ne objašnjava varijansu.
+
+```{r}
+# 4. Izračunavanje R-squared
+ss_res = sum((actuals - baseline_preds)^2)
+ss_tot = sum((actuals - mean(actuals))^2)
+baseline_r2 = 1 - (ss_res / ss_tot)
+
+print(paste("Baseline R-squared:", round(baseline_r2, 4)))
+```
+
+### 7.5.5 Pregledna tabela rezultata baseline modela
+
+Sve izračunate metrike referentnog modela sumiramo u jedinstvenu tabelu radi lakšeg poređenja sa budućim naprednim modelima.
+
+```{r}
+baseline_results_table = data.frame(
+  Model = "Baseline (Mean Prediction)",
+  R_squared = format(round(baseline_r2, 4), scientific = FALSE),
+  MAE = round(baseline_mae, 4),
+  RMSE = round(baseline_rmse, 4)
+)
+
+knitr::kable(baseline_results_table, caption = "Performanse referentnog (baseline) modela na test setu")
+```
+Baseline model (R^2 približno 0, MAE = 0.554, RMSE = 0.6946) nema stvarnu prediktivnu moć i služi isključivo kao početna referenca, svaki napredniji model mora postići niže greške i pozitivan R^2
+
+## 7.6 Linearna regresija
+
+Linearna regresija predstavlja osnovni model sa kojim ćemo uporediti naprednije algoritme mašinskog učenja.
+
+### 7.6.1 Treniranje modela i unakrsna validacija
+
+Model linearne regresije treniramo nad pripremljenim trening skupom (train_set_processed), uz primenu definisane 5-fold unakrsne validacije. Iz prediktora izuzimamo originalnu kolonu sales_revenue_usd.
+
+```{r}
+set.seed(123)
+
+# Treniranje linearne regresije korišćenjem 5-fold unakrsne validacije
+lr_model = train(
+  log_revenue ~ . - sales_revenue_usd,
+  data = train_set_processed,
+  method = "lm",
+  trControl = train_control
+)
+
+# Prikaz rezultata unakrsne validacije za linearnu regresiju
+print(lr_model)
+```
+
+Na osnovu rezultata unakrsne validacije, linearna regresija uspešno objašnjava oko 93% varijanse prihoda R^2 priblizno 0.935,sa prosečnom greškom predviđanja (RMSE) od 0.17. Ovi pokazatelji potvrđuju da model ima dobru stabilnost i da predstavlja dobru, pouzdanu polaznu osnovu za dalje poređenje sa naprednijim algoritmima.
+
+### 7.6.2 Evaluacija modela na test setu
+Nakon što je model treniran, vršimo predikciju nad potpuno izolovanim test skupom (test_set_processed) i upoređujemo njegove performanse sa referentnim (baseline) modelom.
+```{r}
+lr_preds = predict(lr_model, newdata = test_set_processed)
+actuals  = test_set_processed$log_revenue
+
+# Izračunavanje metrika
+lr_mae  = mean(abs(actuals - lr_preds))
+lr_rmse = sqrt(mean((actuals - lr_preds)^2))
+
+ss_res = sum((actuals - lr_preds)^2)
+ss_tot = sum((actuals - mean(actuals))^2)
+lr_r2  = 1 - (ss_res / ss_tot)
+
+# Uporedna tabela performansi
+lr_results_table = data.frame(
+  Model = c("Baseline (Mean Prediction)", "Linear Regression"),
+  R_squared = round(c(baseline_r2, lr_r2), 4),
+  MAE = round(c(baseline_mae, lr_mae), 4),
+  RMSE = round(c(baseline_rmse, lr_rmse), 4)
+)
+
+knitr::kable(lr_results_table, caption = "Poređenje performansi Baseline modela i Linearne regresije")
+```
+Linearna regresija drastično nadmašuje bazni model na izolovanom test setu, smanjujući MAE na 0.1341 i RMSE na 0.1750, uz visok koeficijent determinacije R^2 = 0.9365. Rezultati na test setu su praktično identični rezultatima unakrsne validacije (RMSE = 0.1784, R² = 0.9359), što potvrđuje da model odlično generalizuje i ne pati od preprilagođavanja (overfitting). Model objašnjava preko 93% varijanse prihoda, čime se potvrđuje da izabrani skup od 13 prediktora nosi snažan linearni signal.
+
+### 7.6.3 Interpretacija koeficijenata
+
+Analizom vrednosti koeficijenata utvrđujemo smer i jačinu uticaja pojedinačnih prediktora na ciljnu promenljivu log_revenue.
+
+```{r}
+# Ekstrakcija koeficijenata iz modela
+model_summary = summary(lr_model$finalModel)
+coefs = model_summary$coefficients
+
+coef_df = data.frame(
+  Variable = rownames(coefs),
+  Estimate = coefs[, 1],
+  Std_Error = coefs[, 2],
+  t_value = coefs[, 3],
+  p_value = coefs[, 4]
+)
+rownames(coef_df) = NULL
+
+# Prikaz top 10 najuticajnijih prediktora po apsolutnoj vrednosti koeficijenta
+coef_df %>%
+  filter(Variable != "(Intercept)") %>%
+  arrange(desc(abs(Estimate))) %>%
+  head(10) %>%
+  knitr::kable(caption = "Top 10 koeficijenata linearne regresije")
+```
+U odnosu na referentnu kategoriju, najveći negativan efekat na prihod imaju customer_segment (New, Regular, VIP), dok najveći pozitivan uticaj ostvaruju product_category (Electronics, Home Appliances), quarter (Q4, Q3) i sales_channel (Wholesale, Online). Među numeričkim prediktorima ističe se log_budget, čijim rastom prihod stabilno raste.
+### 7.6.4 Provera pretpostavki modela
+
+Kako bi zaključci izvedeni iz linearne regresije bili statistički validni, grafički proveravamo osnovne pretpostavke modela: linearnost odnosa, homoscedastičnost (konstantnu varijansu reziduala) i normalnost njihove distribucije.
+
+```{r}
+par(mfrow = c(2, 2))
+plot(lr_model$finalModel)
+par(mfrow = c(1, 1))
+```
+Residuals vs Fitted & Scale-Location: U glavnom opsegu (7–11) reziduali su ravnomerno raspršeni oko nule, dok kod visokih vrednosti (> 11) padaju u negativan opseg, što ukazuje na blagu nelinearnost i heteroskedastičnost na gornjem repu.
+
+Normal Q-Q: Centralni deo prati normalnu raspodelu, dok odstupanja na donjem repu potiču od ekstremnih vrednosti prihoda.
+
+Residuals vs Leverage: Većina tačaka ima nizak leverage, ali nekoliko opservacija (40137, 5457, 7370) dodiruje ili prelazi granice Cook-ove udaljenosti, što opravdava prelazak na regularizovane i nelinearne modele.
+
+### 7.6.5 Linearna regresija sa interakcijom (customer_segment × log_budget)
+
+Kako bismo ispitali da li efekat marketinškog budžeta (`log_budget`) na prihod zavisi od segmenta kupaca (`customer_segment`), treniramo prošireni model linearne regresije sa dodatim interakcionim članom `customer_segment:log_budget`.
+
+#### 7.6.5.1 Treniranje modela i unakrsna validacija
+
+```{r}
+set.seed(123)
+
+lr_inter_model = train(
+  log_revenue ~ customer_segment*log_budget,
+  data = train_set_processed,
+  method = "lm",
+  trControl = train_control
+)
+
+print(lr_inter_model)
+
+```
+Na osnovu rezultata 5-fold unakrsne validacije, izolovani model linearne regresije sa sinergijom customer_segment × log_budget objašnjava oko 67% varijanse prihoda R^2=0.67), uz prosečnu grešku predviđanja RMSE=0.40. Iako predstavlja značajan napredak u odnosu na referentni Baseline model, ovako sveden model bez ostalih ključnih prediktora nema dovoljnu prediktivnu moć da samostalno zameni kompletnu linearnu regresiju, ali jasno pokazuje da samo segment kupaca i marketinški budžet (sa svojom interakcijom) nose snažan deo signala u podacima.
+ 
+#### 7.6.5.2 Evaluacija modela na test setu
+```{r}
+lr_inter_preds = predict(lr_inter_model, newdata = test_set_processed)
+actuals = test_set_processed$log_revenue
+
+lr_inter_mae  = mean(abs(actuals - lr_inter_preds))
+lr_inter_rmse = sqrt(mean((actuals - lr_inter_preds)^2))
+lr_inter_r2   = 1 - sum((actuals - lr_inter_preds)^2) / sum((actuals - mean(actuals))^2)
+
+# Uporedna tabela performansi svih dosadašnjih modela na test setu
+lr_inter_results_table = data.frame(
+  Model = c(
+    "Baseline (Mean Prediction)",
+    "Linear Regression (osnovni)",
+    "Linear Regression (customer_segment × log_budget)"
+  ),
+  R_squared = format(round(c(baseline_r2, lr_r2, lr_inter_r2), 4), scientific = FALSE),
+  MAE = round(c(baseline_mae, lr_mae, lr_inter_mae), 4),
+  RMSE = round(c(baseline_rmse, lr_rmse, lr_inter_rmse), 4)
+)
+
+knitr::kable(lr_inter_results_table, caption = "Poređenje performansi dosadašnjih modela na test setu")
+```
+Evaluacija na izolovanom test setu potvrđuje rezultate unakrsne validacije: model sa sinergijom  customer_segment × log_budget postiže R^2 = 0.6678, MAE = 0.3229 i 
+RMSE = 0.4003. Iako je znatno bolji od Baseline modela R^2 = -0.0002, MAE = 0.5540, RMSE = 0.6946), ostvaruje osetno slabije performanse od osnovne linearne regresije sa svih 13 prediktora R^2 = 0.9365,MAE = 0.1341,RMSE = 0.1750). Ovaj rezultat jasno pokazuje da je za visoku tačnost predikcije prihoda neophodno uključiti i ostale ključne faktore (poput kategorije proizvoda, kvartala i kanala prodaje), pa osnovna linearna regresija ostaje najbolji dosadašnji model.
+
+## 7.7 Ridge i Lasso regresija
+
+Regularizovane metode proširuju standardnu linearnu regresiju dodavanjem kazne na veličinu koeficijenata, čime sprečavamo preterano prilagođavanje (overfitting) i uspešno upravljamo prostorom prediktora
+
+### 7.7.1 Priprema podataka za treniranje 
+
+```{r}
+x_train = model.matrix(log_revenue ~ . - sales_revenue_usd, data = train_set_processed)[, -1]
+y_train = train_set_processed$log_revenue
+
+x_test  = model.matrix(log_revenue ~ . - sales_revenue_usd, data = test_set_processed)[, -1]
+y_test  = test_set_processed$log_revenue
+```
+
+### 7.7.2 Treniranje Ridge modela i unakrsna validacija za lambda_min 
+
+Za Ridge regresiju postavljamo parametar alpha = 0 (L2 regularizacija), dok optimalnu vrednost penalizacije (lambda.min) pronalazimo putem 5-fold unakrsne validacije preko funkcije cv.glmnet().
+
+```{r}
+set.seed(123)
+
+cv_ridge = cv.glmnet(x_train, y_train, alpha = 0, nfolds = 5)
+best_lambda_ridge = cv_ridge$lambda.min
+
+print(paste("Optimalna Ridge lambda (min):", round(best_lambda_ridge, 6)))
+
+ridge_model = glmnet(x_train, y_train, alpha = 0, lambda = best_lambda_ridge)
+```
+### 7.7.3 Treniranje Lasso modela i unakrsna validacija za lambda_min 
+
+Za Lasso regresiju postavljamo parametar alpha = 1 (L1 regularizacija), čime pored smanjenja koeficijenata omogućavamo i automatsku selekciju feature-a. Optimalnu vrednost lambda ponovo određujemo pomoću 5-fold unakrsne validacije.
+
+```{r}
+set.seed(123)
+
+cv_lasso = cv.glmnet(x_train, y_train, alpha = 1, nfolds = 5)
+best_lambda_lasso = cv_lasso$lambda.min
+
+print(paste("Optimalna Lasso lambda (min):", round(best_lambda_lasso, 6)))
+
+lasso_model = glmnet(x_train, y_train, alpha = 1, lambda = best_lambda_lasso)
+```
+### 7.7.4 Uporedna analiza performansi na test setu
+
+Nakon obuke regularizovanih modela, vršimo predikciju nad test skupom i upoređujemo njihove performanse sa baznim modelom i standardnom linearnom regresijom.
+
+
+```{r}
+ridge_preds = predict(ridge_model, newx = x_test)
+lasso_preds = predict(lasso_model, newx = x_test)
+
+# Pomoćna funkcija za izračunavanje metrika
+calc_metrics = function(actuals, preds) {
+  mae = mean(abs(actuals - preds))
+  rmse = sqrt(mean((actuals - preds)^2))
+  ss_res = sum((actuals - preds)^2)
+  ss_tot = sum((actuals - mean(actuals))^2)
+  r2 = 1 - (ss_res / ss_tot)
+  return(c(MAE = mae, RMSE = rmse, R_squared = r2))
+}
+
+ridge_m = calc_metrics(y_test, ridge_preds)
+lasso_m = calc_metrics(y_test, lasso_preds)
+
+models_comparison_table = data.frame(
+  Model = c(
+    "Baseline (Mean Prediction)",
+    "Linear Regression (osnovni)",
+    "Linear Regression (customer_segment × log_budget)",
+    "Ridge Regression",
+    "Lasso Regression"
+  ),
+  R_squared = format(round(c(baseline_r2, lr_r2, lr_inter_r2, ridge_m["R_squared"], lasso_m["R_squared"]), 4), scientific = FALSE),
+  MAE = round(c(baseline_mae, lr_mae, lr_inter_mae, ridge_m["MAE"], lasso_m["MAE"]), 4),
+  RMSE = round(c(baseline_rmse, lr_rmse, lr_inter_rmse, ridge_m["RMSE"], lasso_m["RMSE"]), 4)
+)
+
+knitr::kable(models_comparison_table, caption = "Poređenje performansi linearnih modela (Baseline, Linear Regression, sinergija, Ridge, Lasso) na test setu")
+```
+Ridge regresija beleži blagi pad performansi (R^2 = 0.9278, MAE = 0.1444,
+RMSE = 0.1866), što pokazuje da L2 penalizacija u ovom slučaju blago potiskuje korisne koeficijente i ne uspeva da nadmaši standardnu linearnu regresiju.
+
+Lasso regresija ostvaruje gotovo identične performanse kao osnovna linearna regresija (R^2 = 0.9364, MAE = 0.1342, RMSE = 0.1751), što potvrđuje da model ne pati od preprilagođavanja (overfitting) i da su izabrani prediktori već optimalno postavljeni. 
+
+S obzirom na to da regularizacija nije donela značajnija poboljšanja, standardna linearna regresija ostaje najefikasniji linearni model za dalje poređenje sa složenijim algoritmima mašinskog učenja.
+
+## 7.8 Stablo odlučivanja (Decision Tree)
+
+Stablo odlučivanja predstavlja neparametrijski algoritam mašinskog učenja koji rekurzivno deli prostor feature-a  na bazi pravila odlučivanja, omogućavajući hvatanje nelinearnih odnosa i interakcija između prediktora.
+
+### 7.8.1 Treniranje i podešavanje parametara modela
+
+```{r}
+set.seed(123)
+
+# Definisanje grid-a za podešavanje cp (complexity parameter)
+tree_grid = expand.grid(cp = seq(0.0001, 0.01, length = 10))
+
+# Treniranje stabla odlučivanja uz 5-fold unakrsnu validaciju
+tree_model = train(
+  log_revenue ~ . - sales_revenue_usd,
+  data = train_set_processed,
+  method = "rpart",
+  trControl = train_control,
+  tuneGrid = tree_grid
+)
+
+# Prikaz rezultata unakrsne validacije za stablo odlučivanja
+print(tree_model)
+```
+Kroz proces 5-fold unakrsne validacije testirano je 10 različitih vrednosti parametra složenosti (cp). Optimalna vrednost cp je izabrana na osnovu minimalne vrednosti greške (RMSE), čime je dobijeno stablo optimalne dubine koje balansira između preciznosti na trening skupu i dobre generalizacije na neviđenim podacima.
+
+### 7.8.2 Evaluacija modela na test setu i poređenje
+
+Nakon treniranja i podešavanja, vršimo predikciju nad potpuno izolovanim test skupom i upoređujemo performanse stabla odlučivanja sa prethodnim linearnim modelima.
+
+```{r}
+# Predikcije na test setu
+tree_preds = predict(tree_model, newdata = test_set_processed)
+
+# Izračunavanje metrika za stablo
+tree_m = calc_metrics(y_test, tree_preds)
+
+# Uporedna tabela svih modela do sada
+all_models_comparison = data.frame(
+  Model = c(
+    "Baseline (Mean Prediction)",
+    "Linear Regression (osnovni)",
+    "Linear Regression (customer_segment × log_budget)",
+    "Ridge Regression",
+    "Lasso Regression",
+    "Decision Tree"
+  ),
+  R_squared = format(round(c(baseline_r2, lr_r2, lr_inter_r2, ridge_m["R_squared"], lasso_m["R_squared"], tree_m["R_squared"]), 4), scientific = FALSE),
+  MAE = round(c(baseline_mae, lr_mae, lr_inter_mae, ridge_m["MAE"], lasso_m["MAE"], tree_m["MAE"]), 4),
+  RMSE = round(c(baseline_rmse, lr_rmse, lr_inter_rmse, ridge_m["RMSE"], lasso_m["RMSE"], tree_m["RMSE"]), 4)
+)
+
+knitr::kable(all_models_comparison, caption = "Poređenje performansi svih modela na test setu (uključujući Stablo odlučivanja)")
+```
+Sa R^2 = 0.9091 i nešto većim vrednostima grešaka, stablo odlučivanja zaostaje za linearnim modelima R^2 = 0.9365. Ovo pokazuje da odnosi u podacima pretežno prate linearni trend, zbog čega  Linearna regresija  daje precizniju i stabilniju predikciju na test setu.
+
+
+## 7.9 Random Forest
+
+Random Forest predstavlja moćan  algoritam koji kombinuje veći broj stabala odlučivanja (bagging pristup), čime se efikasno smanjuje rizik od preteranog prilagođavanja (overfitting-u) i poboljšava stabilnost predikcija.
+
+
+### 7.9.1 Treniranje modela i podešavanje broja stabala
+
+```{r}
+set.seed(123)
+
+# Definisanje grid-a za podešavanje hiperparametara (mtry)
+rf_grid = expand.grid(mtry = c(2,4))
+
+# Treniranje Random Forest modela uz 5-fold unakrsnu validaciju
+rf_model = train(
+  log_revenue ~ . - sales_revenue_usd,
+  data = train_set_processed,
+  method = "rf",
+  trControl = train_control,
+  tuneGrid = rf_grid,
+  ntree = 150
+)
+
+# Prikaz rezultata unakrsne validacije
+print(rf_model)
+```
+Kroz proces 5-fold unakrsne validacije testirane su vrednosti hiperparametra mtry (2 i 4) sa 150 stabala (ntree = 150). Optimalan rezultat je postignut za mtry = 4, sa RMSE = 0.1810, R^2 = 0.9408 i MAE = 0.1418, što predstavlja značajan napredak u odnosu na mtry = 2 (RMSE = 0.2903, $R^2 = 0.8934).
+
+### 7.9.2 Evaluacija modela na test setu i poređenje
+
+Nakon obuke, vršimo predikciju nad izolovanim test skupom i upoređujemo performanse Slučajnih šuma sa svim prethodnim modelima.
+
+```{r}
+rf_preds = predict(rf_model, newdata = test_set_processed)
+
+# Izračunavanje metrika za Random Forest
+rf_m = calc_metrics(y_test, rf_preds)
+
+# Proširena uporedna tabela svih modela do sada
+all_models_comparison_rf = data.frame(
+  Model = c(
+    "Baseline (Mean Prediction)",
+    "Linear Regression (osnovni)",
+    "Linear Regression (customer_segment × log_budget)",
+    "Ridge Regression",
+    "Lasso Regression",
+    "Decision Tree",
+    "Random Forest"
+  ),
+  R_squared = format(round(c(
+    baseline_r2, lr_r2, lr_inter_r2,
+    ridge_m["R_squared"], lasso_m["R_squared"],
+    tree_m["R_squared"], rf_m["R_squared"]
+  ), 4), scientific = FALSE),
+  MAE = round(c(
+    baseline_mae, lr_mae, lr_inter_mae,
+    ridge_m["MAE"], lasso_m["MAE"],
+    tree_m["MAE"], rf_m["MAE"]
+  ), 4),
+  RMSE = round(c(
+    baseline_rmse, lr_rmse, lr_inter_rmse,
+    ridge_m["RMSE"], lasso_m["RMSE"],
+    tree_m["RMSE"], rf_m["RMSE"]
+  ), 4)
+)
+
+knitr::kable(all_models_comparison_rf, caption = "Poređenje performansi svih modela uključujući Random Forest")
+```
+Random Forest ostvaruje do sada najbolje rezultate (R^2 = 0.9374, MAE = 0.1363, RMSE = 0.1738), čime je nadmašio i pojedinačno stablo odlučivanja (R^2 = 0.9091,
+RMSE = 0.2095) i sve linearne modele (najbolja osnovna linearna regresija:
+R^2 = 0.9365, RMSE = 0.1750). Agregacija 150 stabala omogućila je obuhvatanje složenijih, nelinearnih obrazaca u podacima uz najnižu ukupnu grešku predikcije na test setu (RMSE = 0.1738).
+
+## 7.10 Gradient Boosting
+
+Gradient Boosting predstavlja napredni  algoritam koji sekvencijalno gradi stabla odlučivanja, pri čemu svako novo stablo uči na greškama (rezidualima) prethodnih stabala. Ovaj pristup obično obezbeđuje izuzetnu prediktivnu moć.
+
+### 7.10.1 Treniranje i podešavanje modela
+
+```{r}
+set.seed(123)
+
+# Definisanje manjeg grid-a za GBM kako bi se trening optimizovao
+gbm_grid = expand.grid(
+  interaction.depth = c(3, 5),
+  n.trees = c(150),
+  shrinkage = c(0.1),
+  n.minobsinnode = c(10)
+)
+
+# Treniranje GBM modela uz 5-fold unakrsnu validaciju
+gbm_model = train(
+  log_revenue ~ . - sales_revenue_usd,
+  data = train_set_processed,
+  method = "gbm",
+  trControl = train_control,
+  tuneGrid = gbm_grid,
+  verbose = FALSE
+)
+
+# Prikaz rezultata unakrsne validacije
+print(gbm_model)
+```
+Na osnovu rezultata 5-fold unakrsne validacije, Gradient Boosting (GBM) ostvaruje izuzetno snažne performanse i ubedljivo nadmašuje sve prethodne modele. Optimalan rezultat postignut je sa parametrima interaction.depth = 5, n.trees = 150, shrinkage = 0.1 i n.minobsinnode = 10, pri čemu model objašnjava čak 96,6% varijanse prihoda (R^2 = 0.9663), uz drastično niže greške predviđanja: RMSE = 0.1303 i MAE = 0.1026 (naspram RMSE = 0.1456 i R^2 = 0.9595 za dubinu 3).
+
+
+### 7.10.2 Evaluacija modela na test setu
+Nakon obuke, vršimo predikciju nad test skupom i računamo evaluacione metrike.
+
+```{r}
+gbm_preds = predict(gbm_model, newdata = test_set_processed)
+
+# Izračunavanje metrika za GBM
+gbm_m = calc_metrics(y_test, gbm_preds)
+```
+
+### 7.11 Konačno poređenje performansi svih modela
+
+U završnoj fazi analize, sumiramo rezultate svih treniranih modela (od baznog modela, preko linearnih modela, stabla odlučivanja i slučajnih šuma, do Gradient Boosting-a) u jedinstvenu uporednu tabelu.
+
+```{r}
+final_models_comparison = data.frame(
+  Model = c(
+    "Baseline (Mean Prediction)",
+    "Linear Regression (osnovni)",
+    "Linear Regression (customer_segment × log_budget)",
+    "Ridge Regression",
+    "Lasso Regression",
+    "Decision Tree",
+    "Random Forest",
+    "GBM"
+  ),
+  R_squared = format(round(c(
+    baseline_r2, lr_r2, lr_inter_r2,
+    ridge_m["R_squared"], lasso_m["R_squared"],
+    tree_m["R_squared"], rf_m["R_squared"],
+    gbm_m["R_squared"]
+  ), 4), scientific = FALSE),
+  MAE = round(c(
+    baseline_mae, lr_mae, lr_inter_mae,
+    ridge_m["MAE"], lasso_m["MAE"],
+    tree_m["MAE"], rf_m["MAE"],
+    gbm_m["MAE"]
+  ), 4),
+  RMSE = round(c(
+    baseline_rmse, lr_rmse, lr_inter_rmse,
+    ridge_m["RMSE"], lasso_m["RMSE"],
+    tree_m["RMSE"], rf_m["RMSE"],
+    gbm_m["RMSE"]
+  ), 4)
+)
+
+knitr::kable(final_models_comparison, caption = "Konačno poređenje performansi svih modela na test setu")
+```
+Konačni rezultati potvrdili su jasnu hijerarhiju modela, gde Gradient Boosting (GBM) zauzima ubedljivo prvo mesto sa R^2 = 0.9654, MAE = 0.1018 i RMSE = 0.1293. Iako su osnovna linearna regresija (R^2 = 0.9365, RMSE = 0.1750), Lasso (R^2 = 0.9364, RMSE = 0.1751) i Random Forest (R^2 = 0.9374, RMSE = 0.1738) postavili jake rezultate, GBM je uspeo da dodatno smanji grešku predikcije (RMSE) za preko 26% u odnosu na linearni model.
+
+RMSE greška od 0.1293 na logaritamskoj skali odgovara relativnoj grešci predikcije prihoda u dolarima od približno 13,8%. Sposobnost sekvencijalnog ispravljanja grešaka čini GBM najpreciznijim rešenjem za predikciju prihoda.
+
+## 7.12 Model Interpretation - Analiza reziduala
+
+Nakon što smo kroz uporednu analizu utvrdili da Gradient Boosting (GBM) daje najbolje i najstabilnije rezultate, sprovodimo detaljnu analizu reziduala (grešaka) nad izolovanim test skupom. Ova analiza nam omogućava da sagledamo gde model tačno greši, da li postoje sistematska odstupanja i kako se ponaša na ekstremnim vrednostima.
+
+### 7.12.1 Residual vs Predicted (Analiza reziduala u odnosu na predikcije)
+
+Prvi korak obuhvata grafičko poređenje predviđenih vrednosti i dobijenih reziduala (Actual - Predicted) na test setu
+
+```{r warning=FALSE, message=FALSE}
+# Generisanje predikcija i reziduala na test setu za GBM model
+
+gbm_preds = predict(gbm_model, newdata = test_set_processed)
+gbm_residuals = test_set_processed$log_revenue - gbm_preds
+
+res_df = data.frame(
+  Actual = test_set_processed$log_revenue,
+  Predicted = gbm_preds,
+  Residuals = gbm_residuals
+)
+
+# Grafikon: Residuals vs Predicted (GBM)
+ggplot(res_df, aes(x = Predicted, y = Residuals)) +
+  geom_point(alpha = 0.4, color = "#2C3E50") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red", size = 1) +
+  geom_smooth(method = "loess", se = FALSE, color = "darkorange", size = 1) +
+  labs(title = "Residuals vs Predicted na test setu (GBM Model)", 
+       x = "Predviđene vrednosti (log_revenue)", 
+       y = "Reziduali (Stvarno - Predikcija)") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11))
+```
+U centralnom i najgušćem opsegu predikcija (log_revenue od 7.5 do 9.0), reziduali su ravnomerno raspršeni oko nule, a LOESS linija je praktično ravna, što potvrđuje stabilnost i odsustvo pristrasnosti. Blagi pad na levom rubu (< 7.5) i rast na desnom rubu (> 9.5) posledica su manjeg broja opservacija sa ekstremno niskim, odnosno visokim prihodima.
+
+### 7.12.2 Q-Q plot (Provera normalnosti distribucije reziduala)
+
+Proveravamo da li greške modela prate normalnu raspodelu, što je ključno za validnost statističkih zaključaka.
+
+```{r}
+ggplot(res_df, aes(sample = Residuals)) +
+  stat_qq(color = "steelblue", alpha = 0.6) +
+  stat_qq_line(color = "red", linetype = "dashed") +
+  labs(title = "Normal Q-Q Plot reziduala na test setu", 
+       x = "Teoretski kvantili", 
+       y = "Uzorci kvantili (Reziduali)") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11))
+```
+Reziduali GBM modela pokazuju izuzetno dobro poklapanje sa teorijskom linijom normalne raspodele duž gotovo celog raspona kvantila (posebno u centralnom delu od -2 do +3). Manja odstupanja na samim krajevima repova — nešto izraženija na donjem levom repu (ispod -2.5) i sasvim blaga na gornjem desnom (iznad +3) — ne narušavaju opšti zaključak da su greške predikcije približno normalno distribuirane, što potvrđuje visoku pouzdanost i stabilnost modela na test setu
+
+
+### 7.12.3 Analiza grešaka na ekstremnim opservacijama
+
+U ovom koraku identifikujemo instance sa najvećim apsolutnim greškama predikcije kako bismo utvrdili da li model sistematski podbacuje kod specifičnih ekstremnih slučajeva.
+
+```{r}
+res_df[, "Abs_Residuals"] = abs(res_df[, "Residuals"])
+extreme_errors = res_df[order(-res_df[, "Abs_Residuals"]), ]
+
+knitr::kable(
+  head(extreme_errors[, c("Actual", "Predicted", "Residuals", "Abs_Residuals")], 5), 
+  caption = "Top 5 opservacija sa najvećom greškom predviđanja na test setu"
+)
+```
+Najveća zabeležena apsolutna greška GBM modela iznosi svega 0.6485 (opservacija 10448), što potvrđuje odsustvo drastičnih outlier-a u predikcijama. Svih pet najvećih grešaka ima negativan predznak reziduala (-0.6485 do -0.5764) i javlja se kod nižih vrednosti stvarnih prihoda (log_revenue od 6.31 do 7.40), što ukazuje na umereno precenjivanje na donjem rubu raspodele. Ovakvo ponašanje je uobičajeno pri modelovanju realnih ekonomskih podataka zbog manjeg broja opservacija sa izuzetno niskim prihodima.
+
+### 7.12.4 Identifikacija sistematskih grešaka (Bias i rasipanje)
+
+Kvantitativno proveravamo prosečnu pristrasnost (bias) modela na test setu, koja bi trebala da teži nuli.
+
+```{r}
+mean_bias = mean(gbm_residuals)
+print(paste("Prosečna greška (Bias) na test setu:", round(mean_bias, 6)))
+```
+Prosečna greška (bias) na test setu iznosi svega -0.000109, što je praktično nula i potvrđuje da GBM model ne pati od sistematske pristrasnosti (ni precenjivanja ni potcenjivanja) na novim, neviđenim podacima.
+
+## 7.13 Feature Importance (Analiza značajnosti prediktora)
+
+### 7.13.1 Random Forest importance
+
+
+U prvoj fazi koristimo  metodu baziranu na Random Forest-u da utvrdimo koji feature-i unose najveće povećanje greške pri permutaciji tokom građenja stabala.
+
+
+```{r}
+# Izračunavanje značajnosti feature-a za caret train model
+importance_scores = varImp(rf_model, scale = FALSE)
+
+# Pretvaranje u data frame
+rf_imp_df = data.frame(
+  Variable = rownames(importance_scores$importance),
+  Importance = importance_scores$importance[, 1]
+)
+
+# Sortiranje u opadajućem redosledu
+rf_imp_df = rf_imp_df[order(-rf_imp_df$Importance), ]
+
+# Vizuelizacija top 10 najvažnijih feature-a
+ggplot(head(rf_imp_df, 10), aes(x = reorder(Variable, Importance), y = Importance)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Top 10 najvažnijih feature-a (Random Forest)",
+       x = "feature-i",
+       y = "Značajnost") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11))
+```
+Na samom vrhu po značajnosti ubedljivo dominira logaritmovan budžet (log_budget), odmah praćen novim kupcima (customer_segmentNew) i ukupnim troškovima oglašavanja (total_ad_spend). Visok uticaj ostvaruju i redovni kupci (customer_segmentRegular), prodaja elektronike (product_categoryElectronics), kao i izvedene metrike potrošnje po predstavniku i promociji (spend_per_rep, spend_per_promotion). Ovakav raspored nedvosmisleno potvrđuje da visina finansijskih ulaganja i struktura kupaca predstavljaju glavne pokretače ostvarenog prihoda.
+
+### 7.13.2 Permutation importance (Permutaciona važnost)
+
+Kao dopunu Random Forest analizi, primenjujemo permutacionu važnost nad test setom kako bismo utvrdili stvarni pad performansi modela kada se vrednosti pojedinačnih feature-a nasumično promešaju.
+
+```{r}
+# 1. Izračunavanje permutacione važnosti sa pred_wrapper-om
+pfun = function(object, newdata) {
+  predict(object, newdata = newdata)
+}
+
+perm_imp = vi(rf_model, method = "permute", 
+               train = test_set_processed, 
+               target = "log_revenue", 
+               metric = "RMSE",
+               pred_wrapper = pfun)
+
+# 2. Ručno crtanje preko ggplot2 (zaobilazi grešku sa xlim)
+ggplot(head(perm_imp, 10), aes(x = reorder(Variable, Importance), y = Importance)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Permutaciona važnost feature-a (Test set)",
+       x = "feature-i",
+       y = "Povećanje greške (RMSE)") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 11))
+```
+
+Permutacija feature-a customer_segment izaziva ubedljivo najveći porast RMSE greške (preko 0.40), dok izostavljanje prave strukture za product_category (~0.22), log_budget (~0.18) i total_ad_spend (~0.11) takođe značajno narušava performanse. Ostali prediktori (quarter, sales_channel, spend_per_rep, spend_per_promotion, num_previous_purchases i conversion_rate) imaju sekundarni uticaj na stabilnost predikcija.
+
+
+### 7.13.3 Compare feature rankings (Poređenje rang-lista prediktora)
+
+U završnom koraku upoređujemo rang-liste najvažnijih feature-a dobijene kroz Random Forest i Permutation importance analizu kako bismo potvrdili konzistentnost modela.
+
+```{r}
+comparison_summary = data.frame(
+  Rank = 1:5,
+  Random_Forest = head(rf_imp_df$Variable, 5),
+  Permutation_Importance = head(perm_imp$Variable, 5)
+)
+
+knitr::kable(
+  comparison_summary,
+  caption = "Poređenje vodećih prediktora po različitim metodama značajnosti"
+)
+```
+Oba pristupa daju u velikoj meri usaglašene i konzistentne rezultate. Dok Random Forest detaljnije izdvaja značaj pojedinačnih kategorija i numeričkih prediktora (predvođenih sa log_budget, customer_segmentNew i total_ad_spend), permutaciona analiza na nivou celokupnih promenljivih potvrđuje da su segment kupaca (customer_segment), kategorija proizvoda (product_category), obim marketinških ulaganja (log_budget, total_ad_spend) i sezonalnost po kvartalima (quarter) ključni pokretači modela. Drugim rečima, obe metode vode do istog poslovnog zaključka: na ukupne prihode najjače utiču profil kupca, vrsta robe, visina finansijskog uloga i vremenski period prodaje.
+
+# 8 Zaključak
+
+U ovom radu sprovedena je predikcija prihoda od prodaje (sales_revenue_usd / log_revenue) primenom modela mašinskog učenja nad Marketing & Sales skupom podataka (60.000 opservacija). Proces je obuhvatio pripremu podataka, MICE/PMM imputaciju, eksplorativnu analizu, inženjering obeležja i uporednu evaluaciju više klasa regresionih modela.
+
+Analiza značajnosti prediktora pokazala je da su ključni pokretači prihoda segment kupaca (customer_segment, naročito novi kupci), kategorija proizvoda (product_category, naročito elektronika), obim marketinških ulaganja (log_budget, total_ad_spend) i sezonalnost po kvartalima (quarter). Kreiranjem novih promenljivih uspešno su izdvojeni ključni poslovni faktori i smanjena multikolinearnost.
+
+Konačno poređenje na izolovanom test setu pokazalo je da je Gradient Boosting (GBM) ostvario ubedljivo najbolje rezultate (R^2 = 0.9654, MAE = 0.1018, RMSE = 0.1293), čime je nadmašio osnovnu linearnu regresiju (R^2 = 0.9365, RMSE = 0.1750), Lasso regresiju (R^2 = 0.9364, RMSE = 0.1751), Random Forest (R^2 = 0.9374, RMSE = 0.1738), stablo odlučivanja (R^2 = 0.9091, RMSE = 0.2095), Ridge regresiju (R^2 = 0.9278, RMSE = 0.1866), kao i izolovani model sa sinergijom customer_segment × log_budget (R^2 = 0.6678, RMSE = 0.4003). U odnosu na osnovnu linearnu regresiju, GBM je smanjio RMSE grešku za preko 26%, pri čemu vrednost RMSE = 0.1293 na logaritamskoj skali odgovara relativnoj grešci predikcije prihoda u dolarima od približno 13,8%. Analiza reziduala dodatno je potvrdila odsustvo sistematske pristrasnosti (bias = -0.000109), približnu normalnost grešaka i stabilnost modela na novim, neviđenim podacima.
+
+Ovaj rad potvrđuje da kombinacija kvalitetne pripreme podataka, inženjeringa obeležja i naprednih boosting algoritama predstavlja izuzetno pouzdan pristup za predikciju prihoda i donošenje informisanih poslovnih i finansijskih odluka.
+
+
+
+
