@@ -13,9 +13,8 @@ Seminarski rad iz mašinskog učenja u programskom jeziku **R**. Cilj projekta j
 3. [Tok analize](#tok-analize)
 4. [Rezultati modelovanja](#rezultati-modelovanja)
 5. [Zaključak](#zaključak)
-6. [Ograničenja](#ograničenja)
-7. [Pokretanje projekta](#pokretanje-projekta)
-8. [Struktura repozitorijuma](#struktura-repozitorijuma)
+6. [Pokretanje projekta](#pokretanje-projekta)
+7. [Struktura repozitorijuma](#struktura-repozitorijuma)
 
 ## Motivacija
 
@@ -194,13 +193,6 @@ Primenom postupaka za obradu nedostajućih vrednosti, inženjeringa obeležja, s
 Najbolje performanse ostvario je **Gradient Boosting (GBM)** sa R² = 0.9654, MAE = 0.1018 i RMSE = 0.1293. Rezultati pokazuju da ovaj model uspešno obuhvata složenije odnose između marketinških ulaganja, karakteristika kupaca i prihoda.
 
 Linearna regresija i Lasso takođe su ostvarili dobre rezultate, pa predstavljaju odgovarajuće alternative kada su jednostavnost i interpretabilnost važniji od maksimalne prediktivne preciznosti.
-
-## Ograničenja
-
-- Korišćeni skup podataka deluje sintetički, pa se dobijeni rezultati ne mogu bez dodatne provere direktno generalizovati na realno poslovno okruženje.
-- Modeli predviđaju logaritamski transformisanu ciljnu promenljivu, zbog čega metrike treba tumačiti na odgovarajućoj skali.
-- Utvrđene povezanosti između prediktora i prihoda ne predstavljaju dokaz uzročno-posledičnih odnosa.
-- Za dodatnu potvrdu generalizacije modela bilo bi korisno sprovesti evaluaciju na nezavisnom skupu podataka iz realnog poslovanja.
 
 ## Pokretanje projekta
 
